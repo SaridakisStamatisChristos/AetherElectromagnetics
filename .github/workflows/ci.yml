@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -24,3 +26,12 @@ jobs:
         with:
           name: scoped-evidence
           path: scoped.xml
+
+      - name: G0 exact baseline parity and CPU timing
+        if: github.ref == 'refs/heads/campaign/g0-maintainability'
+        run: python scripts/g0_compare.py
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/campaign/g0-maintainability'
+        with:
+          name: g0-comparison
+          path: g0-comparison.json
