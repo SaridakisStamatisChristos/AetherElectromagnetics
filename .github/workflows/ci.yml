@@ -1,4 +1,4 @@
-name: Scoped numerical verification
+name: Scoped numerical and workstation verification
 on:
   push:
     branches: ['campaign/**']
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  numerical:
+  scoped:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,4 +15,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install '.[test]'
-      - run: python -m pytest -q tests/test_reference.py
+      - run: python -m pytest -q tests/test_reference.py tests/test_workstation.py
