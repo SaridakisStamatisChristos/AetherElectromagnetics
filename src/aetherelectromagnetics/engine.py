@@ -6,6 +6,7 @@ from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface
 from .fv import electrostatic,magnetostatic
 from .yee import yee1d,tmz2d,dispersion_1d,dispersion_tmz
 from .validation import DomainError
+from .diagnostics import fieldline_bundle,flux_convergence,pair_energy,fv_circulation
 
 def _static(m):
     nx,ny=m.domain.cells
@@ -34,12 +35,14 @@ def _static(m):
         a["electrode_charge_C_m"]=a["electrode_charge"]
         a["boundary_outward_C_m"]=a["boundary_outward"]
     else:
-        keys=["A_z_T_m","H_x_A_m","H_y_A_m","B_x_T","B_y_T","B_x_compatible_T","B_y_compatible_T","div_B_T_m","energy_J_m"]
+        keys=["A_z_T_m","H_x_A_m","H_y_A_m","B_x_T","B_y_T","B_x_compatible_T","B_y_compatible_T","div_B_T_m","compatible_A_z_T_m","compatible_curl_method","energy_J_m"]
         a["boundary_outward_A"]=a["boundary_outward"]
-    result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual_scale","residual","global_balance","dx_m","dy_m"]}
+    result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual_scale","residual","global_balance","normalized_global_balance","pinned_row_residual","dx_m","dy_m"]}
     result["material_coefficient"]=k;result["source_density"]=density
     result.update({k:v for k,v in a.items() if k.startswith(("electrode_charge_C","boundary_outward_"))})
     result["boundary_model"]="closed rectangular scalar finite volume; invariant z; center gradients reconstructed"
+    if not electric:
+        result["ampere_native"]=fv_circulation(result)
     return result
 
 def _pulse(source,shape):
@@ -128,7 +131,9 @@ def evaluate_points(model,points_m):
             phase=np.exp(2j*np.pi*m.frequency_Hz*(-np.sqrt(EPS0*m.eps_r*MU0*m.mu_r)*(np.asarray(points_m)@k)-m.time_s))
             a["E_V_m"]+=np.real(phase[:,None]*Ehat)
             a["H_A_m"]+=np.real(phase[:,None]*(-np.cross(k,Ehat)/Z))
-            for key in ("Ehat","Hhat","average_S_W_m2"):a.pop(key)
+            # Net time-averaged flux of equal counterpropagating lossless waves is zero.
+            a["average_S_W_m2"]=np.zeros(3)
+            for key in ("Ehat","Hhat"):a.pop(key)
         return a
     raise DomainError("point evaluation only available for analytic field models")
 
@@ -159,12 +164,20 @@ def compute(project,cancel=None,progress=None):
         pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
         a["external_force_N"]=external_forces(pos,q,EPS0*m.eps_r)
         a["external_force_valid"]=np.all(np.isfinite(a["external_force_N"]),axis=1)
+        a["pair_energy"]=pair_energy(pos,q,EPS0*m.eps_r)
+        if m.flux_sphere:
+            f=m.flux_sphere;data=flux_convergence(f.center_m,f.radius_m,pos,q,EPS0*m.eps_r,f.orders)
+            a.update(flux_orders=data["orders"],flux_C=data["flux_C"],flux_abs_error_C=data["abs_error_C"],
+                     flux_enclosed_charge_C=data["enclosed_charge_C"],flux_quadrature=data["quadrature"])
         if len(q)==2 and q[0]==-q[1] and q[0]!=0:
             center=pos.mean(axis=0);moment=q[0]*(pos[0]-pos[1])
             approx=dipole_far(pts,moment,center,EPS0*m.eps_r,m.exclusion_m)
             a["dipole_far_phi_V"]=approx["phi_V"].reshape(nx,ny)
             a["dipole_far_valid"]=approx["valid"].reshape(nx,ny)
             a["dipole_far_model"]="far-field approximation; compare only when distance greatly exceeds source separation"
+    if getattr(m,"field_lines",None):
+        f=m.field_lines;bundle=fieldline_bundle(lambda pts:evaluate_points(m,pts),f.seeds_m,f.bounds_m,f.step_m,f.steps,f.min_field)
+        a.update(fieldline_vertices_m=bundle["vertices_m"],fieldline_offsets=bundle["offsets"],fieldline_stop_reasons=bundle["stop_reasons"],fieldline_method=bundle["method"])
     if m.kind=="loop":
         z=np.linspace(-2*m.radius_m,2*m.radius_m,81)
         axis=np.asarray(m.axis,dtype=float);axis/=np.linalg.norm(axis)

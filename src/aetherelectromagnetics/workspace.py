@@ -69,6 +69,10 @@ def _meta(name,array,model):
     elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
     elif name=="external_force_N":axes=["source","component"];unit="N"
     elif name=="external_force_valid":axes=["source"];unit="1"
+    elif name=="fieldline_vertices_m":axes=["vertex","component"];unit="m"
+    elif name=="fieldline_offsets":axes=["path_offset"];unit="1"
+    elif name=="flux_orders":axes=["quadrature_order"];unit="1"
+    elif name in ("flux_C","flux_abs_error_C"):axes=["quadrature_order"];unit="C"
     elif name=="dipole_far_valid":unit="1"
     elif name.startswith("mode_probe_"):axes=["time"];unit="V/m"
     elif name=="joule_density_J_m3":axes=["x"] if kind=="yee1d" else ["x","y"];unit="J/m^3"
@@ -106,6 +110,7 @@ def _meta(name,array,model):
         elif array.ndim==2:axes=["x","y"]
         elif array.ndim==3:axes=["x","y","component"]
         else:axes=[f"axis_{i}" for i in range(array.ndim)]
+    if name=="compatible_A_z_T_m":offsets.update(x="face",y="face")
     if name.startswith("E_interface_x_"):offsets["x"]="internal face"
     if name.startswith("E_interface_y_"):offsets["y"]="internal face"
     if name in ("D_x_C_m2","H_y_A_m","B_x_compatible_T") and not is_wave:offsets["x"]="face"

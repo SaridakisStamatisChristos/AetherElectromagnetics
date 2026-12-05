@@ -121,12 +121,32 @@ class Charge(Frozen):
     id:str
     position_m:Vec3
     charge_C:float
+class FluxSphere(Frozen):
+    center_m:Vec3
+    radius_m:Positive
+    orders:tuple[Annotated[int,Field(strict=True,ge=4,le=256)],...]=(8,16,32,64)
+    @model_validator(mode="after")
+    def check(self):
+        if not 1<=len(self.orders)<=8 or self.orders!=tuple(sorted(set(self.orders))):raise ValueError("increasing quadrature orders required")
+        return self
+class FieldLines(Frozen):
+    seeds_m:tuple[Vec3,...]=Field(min_length=1,max_length=128)
+    bounds_m:tuple[Vec3,Vec3]
+    step_m:Positive
+    steps:Annotated[int,Field(strict=True,ge=1,le=10000)]=500
+    min_field:Nonnegative=0.
+    @model_validator(mode="after")
+    def check(self):
+        if any(a>=b for a,b in zip(*self.bounds_m)) or self.steps*len(self.seeds_m)>100000:raise ValueError("field-line bounds or budget")
+        return self
 class CoulombModel(Frozen):
     kind:Literal["coulomb"]="coulomb"
     grid:SampleGrid=SampleGrid()
     sources:tuple[Charge,...]=Field(min_length=1,max_length=4096)
     eps_r:Positive=1.
     exclusion_m:Nonnegative=0.
+    flux_sphere:FluxSphere|None=None
+    field_lines:FieldLines|None=None
     @model_validator(mode="after")
     def unique(self):
         if len({q.id for q in self.sources})!=len(self.sources):raise ValueError("duplicate charges")
@@ -138,6 +158,7 @@ class UniformEModel(Frozen):
     reference_m:Vec3=(0,0,0)
     reference_V:float=0.
     eps_r:Positive=1.
+    field_lines:FieldLines|None=None
 class WireModel(Frozen):
     kind:Literal["wire"]="wire"
     grid:SampleGrid=SampleGrid()

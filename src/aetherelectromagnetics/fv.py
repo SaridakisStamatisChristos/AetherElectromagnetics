@@ -83,13 +83,19 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     denom=max(scale,np.finfo(float).tiny)
     normalized=float(np.max(abs(residual))/denom)
     check_output(fx,fy,residual)
+    # Independent global and original pinned-row residuals are published separately.
+    global_balance=float(sum(outward.values())-rho.sum()*dx*dy)
+    global_scale=max(sum(abs(v) for v in outward.values()),float(np.sum(abs(rho))*dx*dy),np.finfo(float).tiny)
+    normalized_global=abs(global_balance)/global_scale if global_scale>np.finfo(float).tiny else 0.
+    pinned_residual=None if has_dir else float(residual[i,j])
     if normalized>1e-10: raise FloatingPointError(f"FV residual {normalized:g}")
     # Reconstruct the normal derivative using each cell's own coefficient.
     gradx=-(fx[:-1]+fx[1:])/(2*k); grady=-(fy[:,:-1]+fy[:,1:])/(2*k)
     check_output(u+reference,gradx,grady,np.asarray(energy))
     return {"potential":u+reference,"relative_potential":u,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
             "coefficient":k,"residual":residual,"normalized_residual":normalized,"residual_scale":float(denom),
-            "boundary_outward":outward,"global_balance":float(sum(outward.values())-rho.sum()*dx*dy),
+            "boundary_outward":outward,"global_balance":global_balance,"normalized_global_balance":normalized_global,
+            "pinned_row_residual":pinned_residual,
             "electrode_charge":electrode,"energy_quadratic":float(energy),
             "x_m":origin[0]+(np.arange(nx)+.5)*dx,"y_m":origin[1]+(np.arange(ny)+.5)*dy,
             "dx_m":float(dx),"dy_m":float(dy),"matrix":A}
@@ -122,12 +128,22 @@ def magnetostatic(length_m,cells,mu=MU0,J_z=0.,boundaries=None,**kwargs):
     if np.any(m<=0): raise DomainError("mu")
     s=scalar_fv(length_m,cells,1/m,J_z,boundaries,**kwargs)
     a=s["relative_potential"]; dx=s["dx_m"]; dy=s["dy_m"]
-    # Independent compatible curl reconstruction on an explicitly extrapolated vertex grid.
+    # Separate compatible curl: bilinear interior vertices; impose known
+    # Dirichlet faces on boundary vertices, average corner traces if they differ.
     p=np.pad(a,1,mode="edge")
     av=(p[:-1,:-1]+p[1:,:-1]+p[:-1,1:]+p[1:,1:])/4
+    reference=next((float(b["value"]) for side in SIDES for b in [boundaries[side]] if b["kind"]=="dirichlet"),0.)
+    corners={}
+    for side,sl,ends in [("xmin",(0,slice(1,-1)),[(0,0),(0,-1)]),("xmax",(-1,slice(1,-1)),[(-1,0),(-1,-1)]),("ymin",(slice(1,-1),0),[(0,0),(-1,0)]),("ymax",(slice(1,-1),-1),[(0,-1),(-1,-1)])]:
+        b=boundaries[side]
+        if b["kind"]=="dirichlet":
+            value=float(b["value"])-reference;av[sl]=value
+            for corner in ends:corners.setdefault(corner,[]).append(value)
+    for corner,values in corners.items():av[corner]=float(np.mean(values))
     bx=np.diff(av,axis=1)/dy; by=-np.diff(av,axis=0)/dx
     div=np.diff(bx,axis=0)/dx+np.diff(by,axis=1)/dy
     return {**s,"A_z_T_m":s["potential"],"H_y_A_m":s["flux_x"],"H_x_A_m":-s["flux_y"],
             "B_x_T":s["grad_y"],"B_y_T":-s["grad_x"],
-            "B_x_compatible_T":bx,"B_y_compatible_T":by,"div_B_T_m":div,
+            "B_x_compatible_T":bx,"B_y_compatible_T":by,"div_B_T_m":div,"compatible_A_z_T_m":av+reference,
+            "compatible_curl_method":"bilinear interior vertices, known Dirichlet boundary traces, edge extrapolation elsewhere; differing corner traces averaged",
             "energy_J_m":s["energy_quadratic"] if all(b["kind"]=="dirichlet" or b["value"]==0 for b in boundaries.values()) else None}

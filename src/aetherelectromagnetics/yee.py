@@ -103,7 +103,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
     return {"status":status,"E_y_V_m":np.asarray(est),"H_z_A_m":np.asarray(hst),
             "x_E_m":x,"x_H_m":xh,"time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m2":en,"source_work_J_m2":work,
-            "joule_J_m2":loss,"joule_density_J_m3":loss_map,"closure_J_m2":en-en[0]-work+loss,"dt_s":dt,"cfl_ratio":dt/limit,
+            "joule_J_m2":loss,"boundary_energy_flux_J_m2":np.zeros_like(en),"joule_density_J_m3":loss_map,"closure_J_m2":en-en[0]-work+loss,"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":boundary,"energy_model":"modified staggered energy per transverse area"}
 
 def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
@@ -160,6 +160,6 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
             "x_E_m":x,"y_E_m":y,"x_Hy_m":x[:-1]+dx/2,"y_Hx_m":y[:-1]+dy/2,
             "time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m":en,
-            "source_work_J_m":work,"joule_J_m":loss,"joule_density_J_m3":loss_map,"closure_J_m":en-en[0]-work+loss,
+            "source_work_J_m":work,"joule_J_m":loss,"boundary_energy_flux_J_m":np.zeros_like(en),"joule_density_J_m3":loss_map,"closure_J_m":en-en[0]-work+loss,
             "max_div_B_T_m":np.asarray(divergences),"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":"pec","energy_model":"modified staggered energy per invariant z length"}

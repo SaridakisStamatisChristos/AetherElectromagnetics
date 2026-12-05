@@ -65,7 +65,7 @@ def external_forces(positions_m, charges_C, eps=EPS0):
         keep=np.arange(len(p))!=i
         f=coulomb(p[i:i+1],p[keep],q[keep],eps)
         result.append(q[i]*f["E_V_m"][0])
-    return np.asarray(result)
+    return np.asarray(result,dtype=float).reshape(-1,3)
 
 def sphere_flux(center_m, radius_m, positions_m, charges_C, eps=EPS0, order=64):
     center=vector(center_m,"center"); radius=scalar(radius_m,"radius",positive=True)
@@ -92,13 +92,15 @@ def fieldline(evaluate, seed_m, bounds_m, step_m, steps=1000, min_field=0.0):
         a=evaluate(x[None,:])
         if not a["valid"][0]: return np.array(path),"mask"
         path.append(x.copy())
-        v=a["E_V_m"][0]; norm=np.linalg.norm(v)
+        v=a["E_V_m"][0]; norm=np.hypot.reduce(v)
+        check_output(v,np.asarray(norm))
         if norm<=floor: return np.array(path),"low_field"
         mid=x+0.5*h*v/norm
         if np.any(mid<bounds[0]) or np.any(mid>bounds[1]): return np.array(path),"boundary"
         a=evaluate(mid[None,:])
         if not a["valid"][0]: return np.array(path),"mask"
-        v=a["E_V_m"][0]; norm=np.linalg.norm(v)
+        v=a["E_V_m"][0]; norm=np.hypot.reduce(v)
+        check_output(v,np.asarray(norm))
         if norm<=floor: return np.array(path),"low_field"
         x=x+h*v/norm
     return np.array(path),"budget"
@@ -149,7 +151,7 @@ def loop(points_m, radius_m, current_A, origin_m=(0,0,0), axis=(0,0,1), mu=MU0, 
         ok=valid[s]&np.all(edge>max(exclusion_m,8*np.finfo(float).eps*a),axis=1)&np.all(dist>0,axis=1)
         valid[s]=ok
         B[s][ok]=mu*I/(4*np.pi)*np.sum(np.cross(dl,d[ok])/dist[ok,:,None]**3,axis=1)
-    check_output(B[valid])
+    check_output(B[valid],B[valid]/mu)
     return {"B_T":B,"H_A_m":B/mu,"valid":valid}
 
 def loop_axis(z_m, radius_m, current_A, mu=MU0):
@@ -175,6 +177,7 @@ def plane_wave(points_m,time_s,frequency_Hz,direction=(0,0,1),polarization=(1,0)
     phase=np.exp(2j*np.pi*f*(np.sqrt(eps*mu)*(p@k)-t))
     E=np.real(phase[:,None]*Ehat); H=np.real(phase[:,None]*Hhat)
     check_output(E,H)
+    check_output(Ehat,Hhat,np.real(np.cross(Ehat,Hhat.conj())))
     return {"E_V_m":E,"H_A_m":H,"Ehat":Ehat,"Hhat":Hhat,
             "average_S_W_m2":0.5*np.real(np.cross(Ehat,Hhat.conj())),
             "basis":np.stack((u,v,k)),"valid":np.ones(len(p),bool)}
