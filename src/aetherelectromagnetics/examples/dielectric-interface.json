@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "title": "Normal incidence dielectric interface",
+  "model": {
+    "kind": "interface",
+    "eps_r1": 1,
+    "eps_r2": 4,
+    "frequency_Hz": 1000000000,
+    "length_m": 0.6
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

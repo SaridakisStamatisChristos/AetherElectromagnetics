@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "title": "Uniform conductive electric decay",
+  "model": {
+    "kind": "yee1d",
+    "length_m": 1,
+    "intervals": 48,
+    "steps": 100,
+    "stride": 2,
+    "initial_E_V_m": 3,
+    "material": {
+      "id": "conductor",
+      "sigma_S_m": 0.02
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

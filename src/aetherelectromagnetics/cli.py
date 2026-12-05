@@ -1,0 +1,65 @@
+"""Machine-readable command line for the same project/solver services."""
+import argparse,json,sys
+from pathlib import Path
+from pydantic import ValidationError
+from .sdk import load_project,load_run,validate,solve,capabilities,sweep
+from .workspace import save_project
+from .gallery import list_examples,example
+from .figure import make_figure,PRESETS
+from .export import export
+from .video import frames,video
+from .validation import DomainError,ResourceLimit
+
+def parser():
+    p=argparse.ArgumentParser(prog="aetherem")
+    s=p.add_subparsers(dest="command",required=True)
+    q=s.add_parser("doctor");q.add_argument("--json",action="store_true")
+    q=s.add_parser("examples");q.add_argument("action",choices=["list"])
+    q=s.add_parser("new");q.add_argument("directory");q.add_argument("--template",required=True)
+    for name in ("validate","solve"):
+        q=s.add_parser(name);q.add_argument("project")
+        if name=="solve":q.add_argument("--workspace")
+    q=s.add_parser("inspect");q.add_argument("run")
+    q=s.add_parser("export");q.add_argument("run");q.add_argument("--format",choices=["npz","json","csv"],required=True);q.add_argument("--out",required=True)
+    q=s.add_parser("plot");q.add_argument("run");q.add_argument("--preset",choices=PRESETS,default=PRESETS[0]);q.add_argument("--out",required=True);q.add_argument("--field");q.add_argument("--index",type=int,default=0)
+    q=s.add_parser("sweep");q.add_argument("project");q.add_argument("--parameter",required=True);q.add_argument("--values",required=True);q.add_argument("--budget",type=int,default=16)
+    q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int,default=30);q.add_argument("--seconds",type=float,default=6)
+    q=s.add_parser("video");q.add_argument("manifest");q.add_argument("--out",required=True)
+    q=s.add_parser("serve");q.add_argument("--workspace",default=".");q.add_argument("--host",default="127.0.0.1");q.add_argument("--port",type=int,default=8772)
+    return p
+
+def main(argv=None):
+    a=parser().parse_args(argv)
+    try:
+        c=a.command;code=0
+        if c=="doctor":result=capabilities()
+        elif c=="examples":result=list_examples()
+        elif c=="new":
+            path=Path(a.directory)/"project.json";p=save_project(example(a.template),path);result={"path":str(path),"project_id":str(p.project_id)}
+        elif c=="validate":result=validate(load_project(a.project))
+        elif c=="solve":
+            r=solve(load_project(a.project),a.workspace or Path(a.project).parent);result={"run":str(r.path),"status":r.status}
+            code={"OK":0,"DOMAIN_ERROR":2,"UNSUPPORTED":3,"NUMERIC_FAILURE":4,"NONCONVERGED":4,"RESOURCE_LIMIT":5,"CANCELLED":5}.get(r.status,4)
+        elif c=="inspect":result=load_run(a.run).manifest
+        elif c=="export":result={"path":str(export(a.run,a.format,a.out))}
+        elif c=="plot":result={"path":str(make_figure(a.run,a.preset,a.out,index=a.index,field=a.field))}
+        elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
+        elif c=="frames":result={"manifest":str(frames(a.run,a.out,a.fps,a.seconds))}
+        elif c=="video":result={"path":str(video(a.manifest,a.out))}
+        elif c=="serve":
+            if a.host!="127.0.0.1":raise DomainError("only loopback binding supported")
+            import uvicorn
+            from .studio import create_app
+            uvicorn.run(create_app(a.workspace,a.port),host=a.host,port=a.port);return 0
+        print(json.dumps(result,ensure_ascii=True,allow_nan=False))
+        return code
+    except NotImplementedError as e:code=3
+    except ResourceLimit as e:code=5
+    except (ValidationError,DomainError,ValueError) as e:code=2
+    except OSError as e:code=6
+    except (ArithmeticError,RuntimeError) as e:code=4
+    # Exception target is cleared at the end of except; emit a stable status.
+    print(json.dumps({"status":"ERROR","exit_code":code}),file=sys.stderr)
+    return code
+
+if __name__=="__main__":raise SystemExit(main())

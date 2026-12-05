@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "title": "Periodic discrete traveling mode",
+  "model": {
+    "kind": "yee1d",
+    "length_m": 1,
+    "intervals": 96,
+    "steps": 120,
+    "stride": 2,
+    "mode": 2,
+    "boundary": "periodic"
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

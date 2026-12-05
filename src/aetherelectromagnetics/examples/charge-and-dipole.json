@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "title": "Electric dipole • exact 3D Coulomb slice",
+  "model": {
+    "kind": "coulomb",
+    "sources": [
+      {
+        "id": "positive",
+        "position_m": [
+          0.25,
+          0,
+          0
+        ],
+        "charge_C": 1e-9
+      },
+      {
+        "id": "negative",
+        "position_m": [
+          -0.25,
+          0,
+          0
+        ],
+        "charge_C": -1e-9
+      }
+    ],
+    "exclusion_m": 0.025
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}
