@@ -6,10 +6,11 @@ import numpy as np
 from .constants import EPS0,MU0,CONSTANT_SET
 from .validation import DomainError
 
-Positive=Annotated[float,Field(gt=0,le=1e12)]
-Nonnegative=Annotated[float,Field(ge=0,le=1e12)]
+Positive=Annotated[float,Field(strict=True,gt=0,le=1e12)]
+Nonnegative=Annotated[float,Field(strict=True,ge=0,le=1e12)]
+Real=Annotated[float,Field(strict=True,allow_inf_nan=False)]
 Count=Annotated[int,Field(strict=True,ge=2,le=2048)]
-Vec3=tuple[float,float,float]
+Vec3=tuple[Real,Real,Real]
 Side=Literal["xmin","xmax","ymin","ymax"]
 
 class Frozen(BaseModel):
@@ -19,18 +20,21 @@ class Material(Frozen):
     eps_r:Positive=1.
     mu_r:Positive=1.
     sigma_S_m:Nonnegative=0.
+    unit_convention:Literal["relative_eps_mu_absolute_sigma_S_m"]="relative_eps_mu_absolute_sigma_S_m"
+    source:str|None=None
+    validity:Literal["linear_isotropic_nondispersive"]="linear_isotropic_nondispersive"
 class Coordinates(Frozen):
     frame:Literal["cartesian_xy"]="cartesian_xy"
     unit:Literal["m"]="m"
     invariant_axis:Literal["z"]="z"
 class Domain(Frozen):
-    origin_m:tuple[float,float]=(0.,0.)
+    origin_m:tuple[Real,Real]=(0.,0.)
     length_m:tuple[Positive,Positive]
     cells:tuple[Count,Count]
 class Region(Frozen):
     id:str
     kind:Literal["rectangle"]="rectangle"
-    bounds_m:tuple[float,float,float,float]
+    bounds_m:tuple[Real,Real,Real,Real]
     material_id:str
     @model_validator(mode="after")
     def rectangle(self):
@@ -40,9 +44,9 @@ class Region(Frozen):
 class Source(Frozen):
     id:str
     kind:Literal["uniform","rectangle","manufactured_sine"]="uniform"
-    value:float
+    value:Real
     unit:Literal["C/m^3","A/m^2"]
-    bounds_m:tuple[float,float,float,float]|None=None
+    bounds_m:tuple[Real,Real,Real,Real]|None=None
     @model_validator(mode="after")
     def bounds(self):
         if (self.kind=="rectangle")!=(self.bounds_m is not None):raise ValueError("rectangle bounds required only for rectangle")
@@ -52,19 +56,19 @@ class Source(Frozen):
         return self
 class PotentialBC(Frozen):
     kind:Literal["potential"]
-    value_V:float
+    value_V:Real
     label:str|None=None
 class DBC(Frozen):
     kind:Literal["normal_D"]
-    value_C_m2:float
+    value_C_m2:Real
     label:str|None=None
 class AzBC(Frozen):
     kind:Literal["vector_potential"]
-    value_T_m:float
+    value_T_m:Real
     label:str|None=None
 class HBC(Frozen):
     kind:Literal["normal_reluctivity_flux"]
-    value_A_m:float
+    value_A_m:Real
     label:str|None=None
 Boundary=Annotated[PotentialBC|DBC|AzBC|HBC,Field(discriminator="kind")]
 
@@ -72,7 +76,7 @@ def aligned(bounds,domain):
     lo=np.array(domain.origin_m);h=np.array(domain.length_m)/domain.cells
     p=(np.asarray(bounds).reshape(2,2)-lo)/h
     rounded=np.rint(p)
-    if np.max(abs(p-rounded))>1e-8 or np.any(rounded[0]<0) or np.any(rounded[1]>domain.cells) or np.any(rounded[1]<=rounded[0]):
+    if not np.all(np.isfinite(p)) or np.max(abs(p-rounded))>1e-8 or np.any(rounded[0]<0) or np.any(rounded[1]>domain.cells) or np.any(rounded[1]<=rounded[0]):
         raise ValueError("region not aligned to realized grid")
     return tuple(int(v) for v in rounded.ravel())
 
@@ -105,13 +109,20 @@ class ScalarModel(Frozen):
             if s.bounds_m:aligned(s.bounds_m,self.domain)
         if set(self.boundaries)!={"xmin","xmax","ymin","ymax"}:raise ValueError("all four faces required")
         if any(b.kind not in (("potential","normal_D") if electric else ("vector_potential","normal_reluctivity_flux")) for b in self.boundaries.values()):raise ValueError("wrong boundary units/model")
+        labels={}
+        for side,b in self.boundaries.items():
+            if b.kind in ("potential","vector_potential"):
+                value=b.value_V if b.kind=="potential" else b.value_T_m
+                label=b.label or side
+                if label in labels and labels[label]!=value:raise ValueError("contradictory electrode boundary values")
+                labels[label]=value
         if any(not 0<=g<n for g,n in zip(self.gauge,self.domain.cells)):raise ValueError("gauge outside grid")
         return self
 
 class SampleGrid(Frozen):
-    x_m:tuple[float,float]=(-1.,1.)
-    y_m:tuple[float,float]=(-1.,1.)
-    z_m:float=0.
+    x_m:tuple[Real,Real]=(-1.,1.)
+    y_m:tuple[Real,Real]=(-1.,1.)
+    z_m:Real=0.
     samples:tuple[Count,Count]=(64,64)
     @model_validator(mode="after")
     def grid(self):
@@ -120,7 +131,7 @@ class SampleGrid(Frozen):
 class Charge(Frozen):
     id:str
     position_m:Vec3
-    charge_C:float
+    charge_C:Real
 class FluxSphere(Frozen):
     center_m:Vec3
     radius_m:Positive
@@ -156,13 +167,13 @@ class UniformEModel(Frozen):
     grid:SampleGrid=SampleGrid()
     field_V_m:Vec3
     reference_m:Vec3=(0,0,0)
-    reference_V:float=0.
+    reference_V:Real=0.
     eps_r:Positive=1.
     field_lines:FieldLines|None=None
 class WireModel(Frozen):
     kind:Literal["wire"]="wire"
     grid:SampleGrid=SampleGrid()
-    current_A:float
+    current_A:Real
     origin_m:Vec3=(0,0,0)
     axis:Vec3=(0,0,1)
     mu_r:Positive=1.
@@ -174,7 +185,7 @@ class WireModel(Frozen):
 class LoopModel(Frozen):
     kind:Literal["loop"]="loop"
     grid:SampleGrid=SampleGrid()
-    current_A:float
+    current_A:Real
     radius_m:Positive
     origin_m:Vec3=(0,0,0)
     axis:Vec3=(0,0,1)
@@ -194,10 +205,10 @@ class PlaneModel(Frozen):
     kind:Literal["plane_wave"]="plane_wave"
     grid:SampleGrid=SampleGrid()
     frequency_Hz:Positive
-    time_s:float=0.
+    time_s:Real=0.
     direction:Vec3=(1,0,0)
-    polarization_real:tuple[float,float]=(1,0)
-    polarization_imag:tuple[float,float]=(0,0)
+    polarization_real:tuple[Real,Real]=(1,0)
+    polarization_imag:tuple[Real,Real]=(0,0)
     eps_r:Positive=1.
     mu_r:Positive=1.
     standing:bool=False
@@ -213,13 +224,13 @@ class InterfaceModel(Frozen):
     mu_r2:Positive=1.
     pec:bool=False
     frequency_Hz:Positive=1e9
-    amplitude_V_m:float=1.
+    amplitude_V_m:Real=1.
     length_m:Positive=1.
-    time_s:float=0.
+    time_s:Real=0.
     samples:Annotated[int,Field(strict=True,ge=2,le=2048)]=256
 class Pulse(Frozen):
     index:tuple[int,...]
-    amplitude_A_m2:float
+    amplitude_A_m2:Real
     center_s:Nonnegative
     width_s:Positive
 class WaveBase(Frozen):
@@ -245,7 +256,7 @@ def wave_budget(length,intervals,steps,stride,materials,safety,dt,dimensions):
         raise ValueError("CFL timestep exceeds conservative bound")
 class Layer1D(Frozen):
     id:str
-    bounds_m:tuple[float,float]
+    bounds_m:tuple[Real,Real]
     material_id:str
 class Wave1D(WaveBase):
     kind:Literal["yee1d"]="yee1d"
@@ -253,7 +264,7 @@ class Wave1D(WaveBase):
     intervals:Annotated[int,Field(strict=True,ge=2,le=65536)]
     boundary:Literal["periodic","pec"]="periodic"
     mode:Annotated[int,Field(strict=True,ge=1)]|None=None
-    initial_E_V_m:float=0.
+    initial_E_V_m:Real=0.
     materials:tuple[Material,...]=()
     regions:tuple[Layer1D,...]=()
     @model_validator(mode="after")
@@ -262,6 +273,7 @@ class Wave1D(WaveBase):
         if self.mode and (self.mode>(self.intervals-1)//2 or self.material.sigma_S_m or self.regions):raise ValueError("invalid lossless mode")
         ids=[self.material.id]+[m.id for m in self.materials]
         if len(set(ids))!=len(ids):raise ValueError("duplicate material")
+        if len({r.id for r in self.regions})!=len(self.regions):raise ValueError("duplicate material region")
         boxes=[]
         for r in self.regions:
             if r.material_id not in ids:raise ValueError("unknown material")
@@ -287,6 +299,7 @@ class Wave2D(WaveBase):
         if self.current and (len(self.current.index)!=2 or any(not 0<i<n for i,n in zip(self.current.index,self.intervals))):raise ValueError("source must be interior E node")
         ids=[self.material.id]+[m.id for m in self.materials]
         if len(set(ids))!=len(ids):raise ValueError("duplicate material")
+        if len({r.id for r in self.regions})!=len(self.regions):raise ValueError("duplicate material region")
         domain=Domain(length_m=self.length_m,cells=self.intervals)
         boxes=[]
         for r in self.regions:
@@ -312,6 +325,10 @@ class Provenance(Frozen):
 class View(Frozen):
     theme:Literal["scientific_light","scientific_dark","textbook_monochrome","presentation"]="scientific_light"
     show_materials:bool=True
+class Timeline(Frozen):
+    fps:Annotated[int,Field(strict=True,ge=1,le=60)]=30
+    seconds:Annotated[float,Field(strict=True,gt=0,le=30)]=6.
+    interpolation:Literal["hold_observed"]="hold_observed"
 class Project(Frozen):
     schema_version:Literal[1]=1
     project_id:UUID=Field(default_factory=uuid4)
@@ -322,6 +339,7 @@ class Project(Frozen):
     outputs:Outputs=Outputs()
     provenance:Provenance=Provenance()
     view:View=View()
+    timeline:Timeline=Timeline()
     @model_validator(mode="after")
     def solver_matches(self):
         kind=self.model.kind

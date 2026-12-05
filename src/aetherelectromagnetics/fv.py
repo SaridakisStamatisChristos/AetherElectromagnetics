@@ -4,6 +4,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 from .constants import EPS0, MU0
 from .validation import DomainError, ResourceLimit, finite, scalar, native, check_output, integer
+from .resources import scalar_estimate
 
 SIDES=("xmin","xmax","ymin","ymax")
 
@@ -12,7 +13,7 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     if length.shape!=(2,) or origin.shape!=(2,) or np.any(length<=0): raise DomainError("rectangle")
     if len(cells)!=2: raise DomainError("cells")
     nx,ny=[integer(v,"cells",2,2048) for v in cells]
-    if nx*ny>160000: raise ResourceLimit("direct sparse reference limit: 160000 cells")
+    scalar_estimate((nx,ny))
     dx,dy=length/[nx,ny]; shape=(nx,ny)
     k=native(coefficient,shape,"coefficient",positive=True)
     rho=native(density,shape,"density")

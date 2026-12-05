@@ -6,6 +6,7 @@ from .sdk import solve
 from .workspace import load_run
 from .models import Project
 from .validation import DomainError,ResourceLimit
+from .resources import project_estimate
 
 def _worker(project,stage,event,messages):
     try:
@@ -24,6 +25,7 @@ class Jobs:
         self.root=Path(root);self.timeout=timeout;self.lock=threading.RLock()
         self.ctx=mp.get_context("spawn");self.jobs={}
     def start(self,p,workspace):
+        project_estimate(p)
         with self.lock:
             if any(j["status"] in ("QUEUED","RUNNING","CANCELLING") for j in self.jobs.values()):raise ResourceLimit("one active local job allowed")
             if len(self.jobs)>=64:

@@ -4,6 +4,8 @@ from pathlib import Path
 from pydantic import ValidationError
 from .sdk import load_project,load_run,validate,solve,capabilities,sweep
 from .workspace import save_project
+from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema
+from .exchange import exchange,save_exchange,load_exchange
 from .gallery import list_examples,example
 from .figure import make_figure,PRESETS
 from .export import export
@@ -13,7 +15,7 @@ from .validation import DomainError,ResourceLimit
 def parser():
     p=argparse.ArgumentParser(prog="aetherem")
     s=p.add_subparsers(dest="command",required=True)
-    q=s.add_parser("doctor");q.add_argument("--json",action="store_true")
+    q=s.add_parser("doctor");q.add_argument("--json",action="store_true");q.add_argument("--workspace",default=".")
     q=s.add_parser("examples");q.add_argument("action",choices=["list"])
     q=s.add_parser("new");q.add_argument("directory");q.add_argument("--template",required=True)
     for name in ("validate","solve"):
@@ -25,6 +27,12 @@ def parser():
     q=s.add_parser("sweep");q.add_argument("project");q.add_argument("--parameter",required=True);q.add_argument("--values",required=True);q.add_argument("--budget",type=int,default=16)
     q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int,default=30);q.add_argument("--seconds",type=float,default=6)
     q=s.add_parser("video");q.add_argument("manifest");q.add_argument("--out",required=True)
+    q=s.add_parser("backup");q.add_argument("project");q.add_argument("--out")
+    q=s.add_parser("restore");q.add_argument("backup");q.add_argument("project");q.add_argument("--expected-revision",required=True,type=int)
+    q=s.add_parser("recover");q.add_argument("workspace")
+    q=s.add_parser("copy-project");q.add_argument("source");q.add_argument("destination")
+    q=s.add_parser("exchange");q.add_argument("run");q.add_argument("--kind",required=True);q.add_argument("--field");q.add_argument("--index");q.add_argument("--out",required=True)
+    q=s.add_parser("validate-exchange");q.add_argument("packet")
     q=s.add_parser("serve");q.add_argument("--workspace",default=".");q.add_argument("--host",default="127.0.0.1");q.add_argument("--port",type=int,default=8772)
     return p
 
@@ -32,11 +40,12 @@ def main(argv=None):
     a=parser().parse_args(argv)
     try:
         c=a.command;code=0
-        if c=="doctor":result=capabilities()
+        if c=="doctor":result=capabilities(a.workspace)
         elif c=="examples":result=list_examples()
         elif c=="new":
             path=Path(a.directory)/"project.json";p=save_project(example(a.template),path);result={"path":str(path),"project_id":str(p.project_id)}
-        elif c=="validate":result=validate(load_project(a.project))
+        elif c=="validate":
+            result=validate(load_project(a.project));code=0 if result["status"]=="OK" else 5 if result["status"]=="RESOURCE_LIMIT" else 2
         elif c=="solve":
             r=solve(load_project(a.project),a.workspace or Path(a.project).parent);result={"run":str(r.path),"status":r.status}
             code={"OK":0,"DOMAIN_ERROR":2,"UNSUPPORTED":3,"NUMERIC_FAILURE":4,"NONCONVERGED":4,"RESOURCE_LIMIT":5,"CANCELLED":5}.get(r.status,4)
@@ -46,6 +55,12 @@ def main(argv=None):
         elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
         elif c=="frames":result={"manifest":str(frames(a.run,a.out,a.fps,a.seconds))}
         elif c=="video":result={"path":str(video(a.manifest,a.out))}
+        elif c=="backup":result={"path":str(backup_project(a.project,a.out))}
+        elif c=="restore":result=restore_project(a.backup,a.project,a.expected_revision).model_dump(mode="json")
+        elif c=="recover":result=inspect_recovery(a.workspace)
+        elif c=="copy-project":result={"path":str(copy_project_schema(a.source,a.destination))}
+        elif c=="exchange":result={"path":str(save_exchange(exchange(a.run,a.kind,a.field,json.loads(a.index) if a.index else None),a.out))}
+        elif c=="validate-exchange":result=load_exchange(a.packet)
         elif c=="serve":
             if a.host!="127.0.0.1":raise DomainError("only loopback binding supported")
             import uvicorn

@@ -5,7 +5,8 @@ from .constants import EPS0,MU0
 from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface,loop_axis,dipole_far,external_forces,ampere_circle,fieldline
 from .fv import electrostatic,magnetostatic
 from .yee import yee1d,tmz2d,dispersion_1d,dispersion_tmz
-from .validation import DomainError
+from .validation import DomainError,unit
+from .resources import project_estimate
 from .diagnostics import fieldline_bundle,flux_convergence,pair_energy,fv_circulation
 
 def _static(m):
@@ -139,6 +140,8 @@ def evaluate_points(model,points_m):
 
 def compute(project,cancel=None,progress=None):
     p=Project.model_validate(project);m=p.model
+    project_estimate(p)
+    if cancel is not None and cancel():return {"status":"CANCELLED","error":"cancelled before computation"}
     if isinstance(m,ScalarModel):return _static(m)
     if isinstance(m,(Wave1D,Wave2D)):return _waves(m,cancel,progress)
     if m.kind=="interface":
@@ -180,10 +183,10 @@ def compute(project,cancel=None,progress=None):
         a.update(fieldline_vertices_m=bundle["vertices_m"],fieldline_offsets=bundle["offsets"],fieldline_stop_reasons=bundle["stop_reasons"],fieldline_method=bundle["method"])
     if m.kind=="loop":
         z=np.linspace(-2*m.radius_m,2*m.radius_m,81)
-        axis=np.asarray(m.axis,dtype=float);axis/=np.linalg.norm(axis)
+        axis=unit(m.axis,"axis")
         pz=np.asarray(m.origin_m)+z[:,None]*axis
         numeric=loop(pz,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.segments,m.exclusion_m)
-        a.update(loop_axis_z_m=z,loop_axis_numeric_T=numeric["B_T"]@axis,
+        a.update(loop_axis_z_m=z,loop_axis_numeric_T=numeric["B_T"]@axis,loop_axis_numeric_valid=numeric["valid"],
                  loop_axis_exact_T=loop_axis(z,m.radius_m,m.current_A,MU0*m.mu_r))
     if m.kind=="wire":a["ampere_circulation_A"]=ampere_circle(m.current_A,1.,MU0*m.mu_r)
     return a
