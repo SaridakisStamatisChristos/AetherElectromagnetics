@@ -86,7 +86,7 @@ def _meta(name,array,model):
         axes=[name.split("_")[0]];unit="m"
     elif name.endswith("_V_m"):unit="V/m"
     elif name.endswith("_A_m"):unit="A/m"
-    elif name.endswith("_T_m"):unit="T/m" if name.startswith("div_") else "T m"
+    elif name.endswith("_T_m"):unit="T/m" if name.startswith(("div_","max_div_")) else "T m"
     elif name.endswith("_C_m2"):unit="C/m^2"
     elif name.endswith("_J_m2"):unit="J/m^2"
     elif name.endswith("_J_m"):unit="J/m"
