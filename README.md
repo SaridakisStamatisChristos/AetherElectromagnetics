@@ -49,12 +49,29 @@ The solve output identifies the immutable run manifest. Pass that path to `aethe
 
 On a matching online Python/platform prepare wheels explicitly: `python -m pip install packaging`, then `python scripts/wheelhouse.py wheelhouse`. Transfer the complete wheelhouse, including hash lock, to the offline machine. Run the installer with the wheelhouse path (Windows: `-Wheelhouse wheelhouse`). Installation uses no-index and required hashes. Runtime never requires installation of an advanced backend.
 
+## Numerical data and diagnostics
+
+The SDK supports finite-volume and Yee native diagnostics, pair energy, quadrature flux convergence, field-line geometry, signed vector views, nearest recorded physical-time comparisons, and grid/material/frequency studies. Approximate physical collocation is labeled separately from native field data.
+
+```python
+from aetherelectromagnetics import solve, export, read_export, refinement_study
+from aetherelectromagnetics.gallery import example
+
+run = solve(example("layered-capacitor"), "workspace")
+path = export(run, "npz", "fields.npz")
+arrays, metadata = read_export(path)
+print(metadata["fields"]["phi_V"]["unit"], arrays["phi_V"].shape)
+print(refinement_study(example("poisson-manufactured"), workspace="workspace"))
+```
+
+NPZ, CSV and JSON exports use a hash-bearing companion manifest; the reader checks native array inventory, dtype, shape, masks and values. Keep both files together.
+
 ## Scientific boundaries
 
 2D scalar fields are invariant along z; capacitance and energy are per unit length unless explicitly stated. Analytic 3D slices are not 2D charge models. Yee E and H preserve their native staggered space/time coordinates; plotted comparisons use the recorded physical time, not invented frames. PEC boundaries reflect and do not represent open-space radiation. Singular values are masked. Passive linear isotropic materials only in the initial scope. Educational and research use, not production electromagnetic certification.
 
 ## Evidence and roadmap
 
-[Master handoff A–L](docs/Master-Implementation-Handoff.md) · [Acceptance ledger](evidence/requirements.md) · [License](LICENSE) · [Notices](NOTICE)
+[Master handoff A–L](docs/Master-Implementation-Handoff.md) · [Acceptance ledger](evidence/requirements.md) · [R7 closure evidence](evidence/r7-results.md) · [License](LICENSE) · [Notices](NOTICE)
 
 Scoped numerical and workstation CI is distinct from native final qualification. Advanced campaigns G–L remain preserved, not represented as implemented. No release claim without final observed evidence.

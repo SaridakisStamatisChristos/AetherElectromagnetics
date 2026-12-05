@@ -33,8 +33,20 @@ def test_real_browser_gallery(tmp_path):
                     page.locator("#new").click()
                     expect(page.locator("#status")).to_contain_text("Saved revision",timeout=15000)
                     data=json.loads(page.locator("#editor").input_value());data["title"]="Qualified "+name
+                    m=data["model"];kind=m["kind"]
+                    if kind=="coulomb":m["sources"][0]["charge_C"]*=1.1
+                    elif kind=="uniform_e":m["field_V_m"][0]+=0.5
+                    elif kind=="uniform_b":m["field_T"][0]+=0.0001
+                    elif kind in ("wire","loop"):m["current_A"]*=1.1
+                    elif kind in ("plane_wave","interface"):m["frequency_Hz"]*=1.1
+                    elif kind in ("electrostatic_fv2d","magnetostatic_az2d"):m["materials"][0]["eps_r"]*=1.1
+                    elif kind in ("yee1d","tmz2d"):m["steps"]+=1
+                    else:raise AssertionError(kind)
                     page.locator("#editor").fill(json.dumps(data));page.locator("#save").click()
                     expect(page.locator("#status")).to_contain_text("Saved revision 1",timeout=15000)
+                    page.locator("#reopen").click()
+                    expect(page.locator("#revision")).to_contain_text("Revision 1")
+                    assert json.loads(page.locator("#editor").input_value())["model"]==m
                     page.locator("#run").click()
                     expect(page.locator("#status")).to_contain_text("Loaded immutable run",timeout=45000)
                     page.locator("#format").select_option("svg")
@@ -45,6 +57,8 @@ def test_real_browser_gallery(tmp_path):
                     response=page.request.get(base+href if href.startswith("/") else href)
                     assert response.ok and b"<svg" in response.body()
                     page.screenshot(path=str(out/("gallery-"+name+".png")))
+                page.set_viewport_size({"width":720,"height":1000})
+                page.screenshot(path=str(out/"studio-narrow.png"))
                 page.set_viewport_size({"width":1920,"height":1080})
                 page.screenshot(path=str(out/"studio-1920.png"))
                 assert not external,external

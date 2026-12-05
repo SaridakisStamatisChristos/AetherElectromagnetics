@@ -30,5 +30,19 @@ def main():
     for name in ("ffmpeg","ffprobe"):
         result=subprocess.run([name,"-version"],capture_output=True,text=True,check=True)
         (out/(name+"-version.txt")).write_text(result.stdout,encoding="utf-8")
-    (out/"revision.txt").write_text(os.environ.get("GITHUB_SHA","unrecorded local revision")+"\n"+platform.platform()+"\n"+sys.version,encoding="utf-8")
+    revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
+    (out/"revision.txt").write_text(revision+"\n"+platform.platform()+"\n"+sys.version,encoding="utf-8")
+    import xml.etree.ElementTree as ET
+    report=ET.parse(out/"native.xml")
+    cases={}
+    for case in report.iter("testcase"):
+        name=case.get("name","")
+        if name.startswith("test_F") and case.get("classname","").endswith("test_r7_oracles"):
+            key=name[5:8]
+            cases[key]={"test":name,"result":"PASS" if not any(case.find(tag) is not None for tag in ("failure","error","skipped")) else "NOT_PASS"}
+    expected={f"F{i:02}" for i in range(1,29)}
+    if set(cases)!=expected or any(v["result"]!="PASS" for v in cases.values()):
+        raise RuntimeError("individual production reference evidence incomplete")
+    inventory={str(f.relative_to(out)).replace(os.sep,"/"):{"bytes":f.stat().st_size,"sha256":hashlib.sha256(f.read_bytes()).hexdigest()} for f in sorted(out.rglob("*")) if f.is_file() and f.name!="qualification-inventory.json"}
+    (out/"qualification-inventory.json").write_text(json.dumps({"revision":revision,"platform":platform.platform(),"python":sys.version,"production_oracles":cases,"artifacts":inventory},indent=2),encoding="utf-8")
 if __name__=="__main__":main()

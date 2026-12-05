@@ -1,6 +1,6 @@
 # Revision-scoped acceptance ledger
 
-**Release gate: OPEN.** No v1.0 declaration. The master handoff is authoritative; partial implementation does not waive its gates.
+**Release gate: OPEN.** See [R7 closure results](r7-results.md) for subsequent observed scoped evidence; the table below records the original baseline and must not be interpreted as the current implementation inventory. No v1.0 declaration. The master handoff is authoritative; partial implementation does not waive its gates.
 
 Observed scoped evidence: [initial numerical](https://github.com/SaridakisStamatisChristos/AetherElectromagnetics/actions/runs/47549099105) (11 passed, SHA f84a0cdc); [integrated](https://github.com/SaridakisStamatisChristos/AetherElectromagnetics/actions/runs/47549890186) (23 passed, SHA 9bd346ff); [property and mutation](https://github.com/SaridakisStamatisChristos/AetherElectromagnetics/actions/runs/47550686487) (35 passed, SHA c9888ba8); [structured browser implementation regression](https://github.com/SaridakisStamatisChristos/AetherElectromagnetics/actions/runs/47551009245) (35 passed, SHA ecd93d4a). Actual observed command: python -m pytest -q tests/test_reference.py tests/test_workstation.py tests/test_properties.py tests/test_mutations.py --junitxml=scoped.xml (last two runs). These checks are Ubuntu, not full native evidence.
 
@@ -37,6 +37,6 @@ Observed scoped evidence: [initial numerical](https://github.com/SaridakisStamat
 | F4 | OPEN | Benchmark and installed license/SBOM evidence pending |
 | F5 | OPEN | Full acceptance reconciliation, independent review and post-integration qualification pending |
 
-Requirements R01–R10, R12 remain partial or open according to their gates above. R11 is explicitly deferred to G–L by the user. No native neighbor compatibility asserted. Python network-denial guard is not an OS firewall. All benchmarks are proposed until actual raw data exists.
+Requirements R01–R10, R12 remain partial or open according to their gates above. R11 is explicitly deferred to G–L by the user. No native neighbor compatibility asserted. Python network-denial guard is not an OS firewall. No benchmark conclusion is claimed until raw measurements for the current revision are inspected.
 
 Decision: use Apache-2.0 for original code (greenfield, as proposed by the handoff), original gallery fixtures CC0-1.0; dependencies and external tool licenses separately recorded. No merge or release authorized by this ledger.
