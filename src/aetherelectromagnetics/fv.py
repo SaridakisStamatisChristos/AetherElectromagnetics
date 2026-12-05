@@ -23,6 +23,9 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
         if set(b)-{"kind","value","label"} or b.get("kind") not in {"dirichlet","neumann"}:
             raise DomainError("boundary kind/keys")
         bc[side]=(b["kind"],scalar(b["value"],side),b.get("label",side))
+    # Shift the scalar reference before assembly; flux is invariant under gauge shifts.
+    reference=next((v for kind,v,_ in bc.values() if kind=="dirichlet"),0.0)
+    bc={side:(kind,v-reference if kind=="dirichlet" else v,label) for side,(kind,v,label) in bc.items()}
     idx=np.arange(nx*ny).reshape(shape)
     diag=np.zeros(shape); rhs=rho*dx*dy
     rows=[]; cols=[]; vals=[]
@@ -42,7 +45,11 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     rows.append(idx.ravel()); cols.append(idx.ravel()); vals.append(diag.ravel())
     A=coo_matrix((np.concatenate(vals),(np.concatenate(rows),np.concatenate(cols))),shape=(nx*ny,nx*ny)).tocsr()
     b=rhs.ravel()
-    if has_dir:
+    check_output(A.data,b)
+    if np.any(diag<=0):raise DomainError("unrepresentable FV coefficient")
+    if has_dir and not np.any(b):
+        u=np.zeros(shape)
+    elif has_dir:
         u=spsolve(A,b).reshape(shape)
     else:
         scale=max(np.sum(abs(rho))*dx*dy,sum(abs(bc[s][1])*faces[s][1]*len(idx[faces[s][0]]) for s in SIDES),1e-300)
@@ -72,18 +79,16 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     residual=np.diff(fx,axis=0)*dy+np.diff(fy,axis=1)*dx-rho*dx*dy
     scale=max(np.max(abs(fx))*dy,np.max(abs(fy))*dx,np.max(abs(rho))*dx*dy,
               np.finfo(float).tiny)
-    normalized=float(np.max(abs(residual))/scale)
-    # A homogeneous zero-field with a nonzero constant potential may have
-    # roundoff flux; evaluate a scale floor tied to imposed potential.
-    potential_scale=max(np.max(abs(u)),max(abs(v) for kind,v,_ in bc.values() if kind=="dirichlet") if has_dir else 0)
-    denom=max(scale,np.max(k)*max(dy/dx,dx/dy)*potential_scale*np.finfo(float).eps*1e4)
+    # Normalization uses physical face/source scales and a declared representability floor.
+    denom=max(scale,np.finfo(float).tiny)
     normalized=float(np.max(abs(residual))/denom)
     check_output(fx,fy,residual)
     if normalized>1e-8: raise FloatingPointError(f"FV residual {normalized:g}")
     # Reconstruct the normal derivative using each cell's own coefficient.
     gradx=-(fx[:-1]+fx[1:])/(2*k); grady=-(fy[:,:-1]+fy[:,1:])/(2*k)
-    return {"potential":u,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
-            "coefficient":k,"residual":residual,"normalized_residual":normalized,
+    check_output(u+reference,gradx,grady,np.asarray(energy))
+    return {"potential":u+reference,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
+            "coefficient":k,"residual":residual,"normalized_residual":normalized,"residual_scale":float(denom),
             "boundary_outward":outward,"global_balance":float(sum(outward.values())-rho.sum()*dx*dy),
             "electrode_charge":electrode,"energy_quadratic":float(energy),
             "x_m":origin[0]+(np.arange(nx)+.5)*dx,"y_m":origin[1]+(np.arange(ny)+.5)*dy,
@@ -104,7 +109,10 @@ def electrostatic(length_m,cells,eps=EPS0,rho=0.,boundaries=None,**kwargs):
     if len(groups)==2 and np.all(np.asarray(rho)==0) and insulated:
         high=max(groups,key=groups.get); delta=max(groups.values())-min(groups.values())
         if delta>0: C=s["electrode_charge"][high]/delta
-    return {**s,"phi_V":s["potential"],"D_x_C_m2":s["flux_x"],"D_y_C_m2":s["flux_y"],
+    k=s["coefficient"];fx=s["flux_x"];fy=s["flux_y"]
+    return {**s,"phi_V":s["potential"],"D_x_C_m2":fx,"D_y_C_m2":fy,
+            "E_interface_x_left_V_m":fx[1:-1]/k[:-1],"E_interface_x_right_V_m":fx[1:-1]/k[1:],
+            "E_interface_y_lower_V_m":fy[:,1:-1]/k[:,:-1],"E_interface_y_upper_V_m":fy[:,1:-1]/k[:,1:],
             "E_x_V_m":-s["grad_x"],"E_y_V_m":-s["grad_y"],
             "capacitance_F_m":C,"energy_J_m":s["energy_quadratic"] if insulated else None}
 

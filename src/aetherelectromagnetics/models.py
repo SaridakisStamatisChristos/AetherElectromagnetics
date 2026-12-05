@@ -146,6 +146,10 @@ class WireModel(Frozen):
     axis:Vec3=(0,0,1)
     mu_r:Positive=1.
     exclusion_m:Nonnegative=0.
+    @model_validator(mode="after")
+    def axis_valid(self):
+        if not any(self.axis):raise ValueError("wire axis must be nonzero")
+        return self
 class LoopModel(Frozen):
     kind:Literal["loop"]="loop"
     grid:SampleGrid=SampleGrid()
@@ -156,6 +160,10 @@ class LoopModel(Frozen):
     mu_r:Positive=1.
     exclusion_m:Nonnegative=0.
     segments:Annotated[int,Field(strict=True,ge=8,le=4096)]=128
+    @model_validator(mode="after")
+    def axis_valid(self):
+        if not any(self.axis):raise ValueError("loop axis must be nonzero")
+        return self
 class UniformBModel(Frozen):
     kind:Literal["uniform_b"]="uniform_b"
     grid:SampleGrid=SampleGrid()
@@ -172,6 +180,10 @@ class PlaneModel(Frozen):
     eps_r:Positive=1.
     mu_r:Positive=1.
     standing:bool=False
+    @model_validator(mode="after")
+    def direction_valid(self):
+        if not any(self.direction):raise ValueError("wave direction must be nonzero")
+        return self
 class InterfaceModel(Frozen):
     kind:Literal["interface"]="interface"
     eps_r1:Positive=1.
@@ -200,6 +212,20 @@ class WaveBase(Frozen):
     def frames(self):
         if self.stride>self.steps or 1+(self.steps+self.stride-1)//self.stride>200:raise ValueError("frame budget")
         return self
+def wave_budget(length,intervals,steps,stride,materials,safety,dt,dimensions):
+    h=np.array(length,dtype=float)/intervals
+    if not np.all(np.isfinite(h)) or np.any(h<=0):raise ValueError("invalid wave spacing")
+    frames=1+(steps+stride-1)//stride
+    if np.prod(np.array(intervals)+1)*8*(frames*(3 if dimensions==2 else 2)+30)>256*1024**2:
+        raise ValueError("wave array budget")
+    v=1/np.sqrt(EPS0*min(m.eps_r for m in materials)*MU0*min(m.mu_r for m in materials))
+    limit=1/(v*np.sqrt(np.sum(1/h**2)))
+    if not np.isfinite(limit) or limit<=0 or dt is not None and dt>safety*limit*(1+4*np.finfo(float).eps):
+        raise ValueError("CFL timestep exceeds conservative bound")
+class Layer1D(Frozen):
+    id:str
+    bounds_m:tuple[float,float]
+    material_id:str
 class Wave1D(WaveBase):
     kind:Literal["yee1d"]="yee1d"
     length_m:Positive
@@ -207,10 +233,22 @@ class Wave1D(WaveBase):
     boundary:Literal["periodic","pec"]="periodic"
     mode:Annotated[int,Field(strict=True,ge=1)]|None=None
     initial_E_V_m:float=0.
+    materials:tuple[Material,...]=()
+    regions:tuple[Layer1D,...]=()
     @model_validator(mode="after")
     def check(self):
         if self.boundary=="pec" and self.initial_E_V_m!=0:raise ValueError("PEC uniform initial E must be zero")
-        if self.mode and (self.mode>(self.intervals-1)//2 or self.material.sigma_S_m):raise ValueError("invalid lossless mode")
+        if self.mode and (self.mode>(self.intervals-1)//2 or self.material.sigma_S_m or self.regions):raise ValueError("invalid lossless mode")
+        ids=[self.material.id]+[m.id for m in self.materials]
+        if len(set(ids))!=len(ids):raise ValueError("duplicate material")
+        boxes=[]
+        for r in self.regions:
+            if r.material_id not in ids:raise ValueError("unknown material")
+            a,b=np.array(r.bounds_m)/self.length_m*self.intervals
+            if not (0<=a<b<=self.intervals) or max(abs(a-round(a)),abs(b-round(b)))>1e-8:raise ValueError("unaligned 1D layer")
+            if any(max(a,x)<min(b,y) for x,y in boxes):raise ValueError("overlapping layers")
+            boxes.append((a,b))
+        wave_budget([self.length_m],[self.intervals],self.steps,self.stride,[self.material,*self.materials],self.safety,self.dt_s,1)
         if self.current:
             i=self.current.index
             if len(i)!=1 or not (0<=i[0]<self.intervals) or self.boundary=="pec" and i[0]==0:raise ValueError("source index not in active E support")
@@ -235,6 +273,7 @@ class Wave2D(WaveBase):
             x,y,X,Y=aligned(r.bounds_m,domain)
             if any(max(x,a)<min(X,c) and max(y,b)<min(Y,d) for a,b,c,d in boxes):raise ValueError("overlap")
             boxes.append((x,y,X,Y))
+        wave_budget(self.length_m,self.intervals,self.steps,self.stride,[self.material,*self.materials],self.safety,self.dt_s,2)
         return self
 
 Model=Annotated[ScalarModel|CoulombModel|UniformEModel|WireModel|LoopModel|UniformBModel|PlaneModel|InterfaceModel|Wave1D|Wave2D,Field(discriminator="kind")]

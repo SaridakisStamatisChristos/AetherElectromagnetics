@@ -122,6 +122,9 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     def gy(a):return np.diff(a,axis=1)/dy
     hx=.5*dt/mx*gy(e) if Hxminus is None else native(Hxminus,xs,"Hxminus")
     hy=-.5*dt/my*gx(e) if Hyminus is None else native(Hyminus,ys,"Hyminus")
+    initial_div=gx(mx*hx)+gy(my*hy)
+    scale=max(float(np.max(abs(mx*hx)))/dx,float(np.max(abs(my*hy)))/dy,np.finfo(float).tiny)
+    if np.max(abs(initial_div))>1e-10*scale:raise DomainError("initial B violates native discrete divergence")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
     est=[]; xst=[]; yst=[]; times=[]; energies=[]; divergences=[]; work=[0.]; loss=[0.]
     status="OK"
