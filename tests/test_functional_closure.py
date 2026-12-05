@@ -40,8 +40,7 @@ def test_prescribed_force_polarization_boundary_study(tmp_path):
     assert r.status=="OK"
     f=prescribed_force(r,2.,[3.,0.,0.],0.,0.)
     np.testing.assert_allclose(f["force_N"],[0.,0.,.006],rtol=1e-12,atol=1e-14)
-    name=next(n for n in __import__("aetherelectromagnetics.gallery",fromlist=["list_examples"]).list_examples() if "plane" in n or "polarization" in n)
-    w=solve(example(name),tmp_path/"wave")
+    w=solve(example("polarized-wave"),tmp_path/"wave")
     assert w.status=="OK"
     assert len(diagnostic_series(w)["polarization"]["time_s"])==129
     study=boundary_sensitivity(example("current-box"),[.6625,.5125],(1,2,3),tmp_path/"study")
