@@ -7,8 +7,13 @@ permissions:
   contents: read
 jobs:
   experiment:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     env:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
@@ -19,25 +24,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python }}
       - run: python -m pip install packaging
       - name: Prepare explicit hashed wheelhouse
         run: python scripts/wheelhouse.py wheelhouse --accelerated --qualification
-      - name: Install accelerated wheel offline
-        run: |
-          python -m venv .g1-venv
-          .g1-venv/bin/python -m pip install --no-index --find-links wheelhouse --require-hashes -r wheelhouse/requirements.lock
-          .g1-venv/bin/python -m pip check
-      - name: Accelerated scientific tests
-        run: .g1-venv/bin/python -m pytest -q qualification/g1/test_numba_backend.py --junitxml=g1-tests.xml
-      - name: Paired ten-run end-to-end benchmark
-        run: .g1-venv/bin/python scripts/g1_benchmark.py --repeats 10
+      - name: Installed native wheel and offline scientific qualification
+        run: python scripts/g1_native.py wheelhouse g1-evidence ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.11' && '--benchmark' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: g1-scoped-evidence
-          path: |
-            g1-tests.xml
-            g1-benchmark.json
-            wheelhouse/wheelhouse.json
-            wheelhouse/requirements.lock
+          name: g1-native-${{ matrix.os }}-py${{ matrix.python }}
+          path: g1-evidence/
+          if-no-files-found: warn
