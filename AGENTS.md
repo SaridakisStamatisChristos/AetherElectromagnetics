@@ -1,0 +1,2 @@
+# Engineering contracts
+The complete master handoff is in docs/Master-Implementation-Handoff.md. Follow A–F dependencies and preserve G–L. SI float64; no silently regularized sources; no extrapolated or fabricated solver evidence. Use scoped numerical tests during development; full native qualification only after integrated closure. Do not mark any gate verified without its exact revision, command and observed output. Do not modify neighboring repositories.
