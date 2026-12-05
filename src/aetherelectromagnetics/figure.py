@@ -28,7 +28,7 @@ def field_slice(run,name=None,index=0):
     if axes and axes[-1]=="component":
         z=np.linalg.norm(z,axis=-1);axes=axes[:-1]
     if z.ndim not in (1,2):raise DomainError("field cannot be shown in this view")
-    if name.startswith(("E_y_","E_z_","H_x_","H_y_","H_z_")) and "x_E_m" in a:
+    if (name.startswith(("E_y_","E_z_","H_x_","H_y_","H_z_")) or name=="joule_density_J_m3") and "x_E_m" in a:
         x=a["x_H_m"] if name=="H_z_A_m" else a["x_Hy_m"] if name=="H_y_A_m" and "x_Hy_m" in a else a["x_E_m"]
         y=a["y_Hx_m"] if name=="H_x_A_m" else a.get("y_E_m")
     else:
@@ -37,11 +37,11 @@ def field_slice(run,name=None,index=0):
         if z.ndim==2 and len(x)!=z.shape[0]:
             dx=run.manifest["diagnostics"].get("dx_m")
             if dx is None:raise DomainError("missing x face placement")
-            x=np.r_[x-dx/2,x[-1]+dx/2]
+            x=(x[:-1]+x[1:])/2 if meta["native_offsets"].get("x")=="internal face" else np.r_[x-dx/2,x[-1]+dx/2]
         if z.ndim==2 and y is not None and len(y)!=z.shape[1]:
             dy=run.manifest["diagnostics"].get("dy_m")
             if dy is None:raise DomainError("missing y face placement")
-            y=np.r_[y-dy/2,y[-1]+dy/2]
+            y=(y[:-1]+y[1:])/2 if meta["native_offsets"].get("y")=="internal face" else np.r_[y-dy/2,y[-1]+dy/2]
     if len(x)!=z.shape[0] or z.ndim==2 and (y is None or len(y)!=z.shape[1]):raise DomainError("field/axis shape mismatch")
     return name,z,x,y,time,meta["unit"]
 

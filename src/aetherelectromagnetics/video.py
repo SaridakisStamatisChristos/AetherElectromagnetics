@@ -1,6 +1,6 @@
 """Observed-state hold timeline and external FFmpeg encoding."""
 from pathlib import Path
-import shutil,subprocess,tempfile,os,json
+import shutil,subprocess,tempfile,os,json,time
 import numpy as np
 from .workspace import Run,load_run,atomic_json,read_json,file_hash
 from .figure import make_figure,scale_for,_field
@@ -37,7 +37,7 @@ def frames(run,out,fps=30,seconds=6,field=None,pixels=(1280,720),cancel=None):
         shutil.rmtree(stage,ignore_errors=True);raise
     return out/"manifest.json"
 
-def video(manifest_path,out):
+def video(manifest_path,out,cancel=None):
     path=Path(manifest_path);manifest=read_json(path);out=Path(out)
     if out.exists() or out.suffix.lower()!=".mp4":raise DomainError("new MP4 path required")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):raise NotImplementedError("FFmpeg/ffprobe unavailable; frames retained")
@@ -55,14 +55,26 @@ def video(manifest_path,out):
     out.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(suffix=".mp4",dir=out.parent,prefix=".encode-");os.close(fd)
     try:
-        subprocess.run(["ffmpeg","-v","error","-y","-framerate",str(fps),"-start_number","0","-i",str(path.parent/"frame_%06d.png"),
-                        "-frames:v",str(len(records)),"-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",tmp],
-                       check=True,timeout=300,capture_output=True)
+        argv=["ffmpeg","-v","error","-y","-framerate",str(fps),"-start_number","0","-i",str(path.parent/"frame_%06d.png"),
+              "-frames:v",str(len(records)),"-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",tmp]
+        start=time.monotonic()
+        with subprocess.Popen(argv,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+            try:
+                while True:
+                    if cancel and cancel():raise DomainError("video encoding cancelled")
+                    if time.monotonic()-start>300:raise ResourceLimit("video encoding timeout")
+                    try:_,stderr=proc.communicate(timeout=.25);break
+                    except subprocess.TimeoutExpired:pass
+                if proc.returncode:raise RuntimeError("FFmpeg encoding failed: "+stderr.decode(errors="replace")[-1000:])
+            finally:
+                if proc.poll() is None:proc.kill();proc.communicate()
+        if cancel and cancel():raise DomainError("video encoding cancelled")
         p=subprocess.run(["ffprobe","-v","error","-count_frames","-select_streams","v:0","-show_entries",
                           "stream=width,height,nb_read_frames,duration","-of","json",tmp],check=True,capture_output=True,timeout=60)
         s=json.loads(p.stdout)["streams"][0]
         if int(s["nb_read_frames"])!=len(records) or (s["width"],s["height"])!=(w,h) or abs(float(s["duration"])-len(records)/fps)>1/fps:
             raise DomainError("encoded video qualification failed")
+        if cancel and cancel():raise DomainError("video encoding cancelled")
         os.replace(tmp,out)
         atomic_json(out.with_suffix(".mp4.json"),{"sha256":file_hash(out),"source_manifest_sha256":file_hash(path),"probe":s})
     finally:

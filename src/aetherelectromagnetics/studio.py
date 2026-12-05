@@ -12,6 +12,7 @@ from .workspace import load_project,save_project,load_run
 from .sdk import validate,capabilities,sweep
 from .gallery import list_examples,example
 from .worker import Jobs
+from .video_jobs import VideoJobs
 from .figure import field_slice,probe,scale_for,make_figure,PRESETS
 from .export import export
 from .validation import DomainError,ResourceLimit
@@ -28,12 +29,13 @@ def _json_array(a):
 def create_app(workspace=".",port=8772):
     root=Path(workspace).resolve();root.mkdir(parents=True,exist_ok=True)
     projects=root/"projects";projects.mkdir(exist_ok=True)
-    jobs=Jobs(root);token=secrets.token_urlsafe(32)
+    if projects.is_symlink() or (root/".jobs").is_symlink():raise DomainError("unsafe workspace subdirectory")
+    jobs=Jobs(root);video_jobs=VideoJobs();token=secrets.token_urlsafe(32)
     origin=f"http://127.0.0.1:{port}";host=f"127.0.0.1:{port}"
     @asynccontextmanager
     async def lifespan(app):
         yield
-        jobs.close()
+        jobs.close();video_jobs.close()
     app=FastAPI(title="AetherElectromagnetics",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     @app.middleware("http")
     async def guard(request:Request,call_next):
@@ -41,6 +43,7 @@ def create_app(workspace=".",port=8772):
         if request.method not in ("GET","HEAD"):
             if request.headers.get("origin")!=origin or not hmac.compare_digest(request.headers.get("x-aether-token",""),token):
                 return JSONResponse({"error":"invalid local session or origin"},status_code=403)
+            if request.headers.get("transfer-encoding"):return JSONResponse({"error":"chunked mutation bodies not admitted"},status_code=413)
             try:length=int(request.headers.get("content-length","0"))
             except ValueError:return JSONResponse({"error":"invalid length"},status_code=400)
             if length<0 or length>2*1024**2:return JSONResponse({"error":"request budget"},status_code=413)
@@ -116,7 +119,10 @@ def create_app(workspace=".",port=8772):
         _uuid(pid)
         return validate(data)
     @app.post("/api/v1/projects/{pid}/runs",status_code=202)
-    def start(pid):return jobs.start(get_project(pid),folder(pid))
+    def start(pid):
+        p=folder(pid)
+        if (p/"runs").is_symlink():raise DomainError("unsafe run directory")
+        return jobs.start(get_project(pid),p)
     @app.get("/api/v1/jobs/{jid}")
     def job(jid):
         try:return jobs.get(_uuid(jid))
@@ -145,15 +151,45 @@ def create_app(workspace=".",port=8772):
         r=find_run(rid);name,z,x,y,t,unit=field_slice(r,field,index)
         sx=max(1,math.ceil(len(x)/128));sy=max(1,math.ceil(len(y)/128)) if z.ndim==2 else 1
         data=z[::sx,::sy] if z.ndim==2 else z[::sx]
+        p=load_project(r.path.parent/"input.json")
+        vectors=None
+        if z.ndim==2:
+            a=r.arrays;vx=vy=None
+            if "E_x_V_m" in a:vx,vy=a["E_x_V_m"],a["E_y_V_m"]
+            elif "B_x_T" in a:vx,vy=a["B_x_T"],a["B_y_T"]
+            elif "E_V_m" in a:vx,vy=a["E_V_m"][...,0],a["E_V_m"][...,1]
+            elif "B_T" in a:vx,vy=a["B_T"][...,0],a["B_T"][...,1]
+            if vx is not None and vx.shape==z.shape:
+                norm=np.hypot(vx,vy);safe=np.where(norm>0,norm,1)
+                vectors={"x":_json_array((vx/safe)[::sx,::sy]),"y":_json_array((vy/safe)[::sx,::sy])}
         return {"field":name,"values":_json_array(data),"x_m":x[::sx].tolist(),
                 "y_m":y[::sy].tolist() if z.ndim==2 else None,"time_s":t,"unit":unit,
-                "scale":scale_for(r,field),"render_stride":[sx,sy],"native_shape":list(z.shape)}
+                "scale":scale_for(r,field),"render_stride":[sx,sy],"native_shape":list(z.shape),
+                "vectors":vectors,"regions":[v.model_dump(mode="json") for v in getattr(p.model,"regions",())],
+                "boundary":r.manifest["diagnostics"].get("boundary",r.manifest["diagnostics"].get("boundary_model")),
+                "value_kind":"vector magnitude" if r.manifest["fields"][name]["axes"][-1]=="component" else "native scalar"}
     @app.get("/api/v1/runs/{rid}/probe")
     def sample(rid,field:str,index:int,x_m:float,y_m:float|None=None):return probe(find_run(rid),field,index,x_m,y_m)
     @app.get("/api/v1/runs/{rid}/times")
     def times(rid):
         a=find_run(rid).arrays
         return {"E":a.get("time_E_s",np.array([0])).tolist(),"H":a.get("time_H_s",np.array([0])).tolist()}
+    @app.get("/api/v1/runs/{rid}/history")
+    def history(rid,field:str|None=None,x_m:float|None=None,y_m:float|None=None):
+        r=find_run(rid);a=r.arrays
+        if "diagnostic_time_s" not in a:return {"time_s":[],"series":[]}
+        if field and x_m is not None:
+            v=probe(r,field,0,x_m,y_m)
+            name,z,x,y,_,unit=field_slice(r,field,0)
+            i=int(np.argmin(abs(x-x_m)));idx=(i,) if y is None else (i,int(np.argmin(abs(y-y_m))))
+            raw=a[field];values=raw[(slice(None),*idx)]
+            t=a["time_H_s"] if field.startswith("H_") else a["time_E_s"]
+            return {"time_s":t.tolist(),"series":[{"label":field,"unit":unit,"values":_json_array(values)}],"native_m":v["native_m"]}
+        series=[]
+        for prefix,label in (("modified_energy_","Modified energy"),("source_work_","Source work"),("joule_","Joule loss")):
+            key=next((k for k in a if k.startswith(prefix) and a[k].ndim==1 and k!="joule_density_J_m3"),None)
+            if key:series.append({"label":label,"unit":r.manifest["fields"][key]["unit"],"values":_json_array(a[key])})
+        return {"time_s":a["diagnostic_time_s"].tolist(),"series":series}
     @app.post("/api/v1/projects/{pid}/sweep")
     def sweep_project(pid,data:dict):
         return sweep(get_project(pid),data["parameter"],data["values"],min(data.get("budget",8),8),folder(pid))
@@ -162,6 +198,7 @@ def create_app(workspace=".",port=8772):
         r=find_run(rid);fmt=data.get("format")
         if fmt not in ("png","svg","npz","json","csv"):raise HTTPException(422,"unknown format")
         directory=r.path.parent.parent.parent/"figures";directory.mkdir(exist_ok=True)
+        if directory.is_symlink():raise DomainError("unsafe figure directory")
         eid=str(uuid.uuid4());p=directory/(eid+"."+fmt)
         if fmt in ("png","svg"):make_figure(r,data.get("preset",PRESETS[0]),p,index=data.get("index",0),field=data.get("field"))
         else:export(r,fmt,p)
@@ -172,4 +209,23 @@ def create_app(workspace=".",port=8772):
         p=folder(pid)/"figures"/(_uuid(eid)+"."+fmt)
         if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(root):raise HTTPException(404)
         return FileResponse(p,filename="aetherem-"+eid+"."+fmt)
+    @app.post("/api/v1/runs/{rid}/video",status_code=202)
+    def start_video(rid,data:dict):
+        r=find_run(rid)
+        return video_jobs.start(r,data.get("field"),r.path.parent.parent.parent/"figures")
+    @app.get("/api/v1/video-jobs/{eid}")
+    def video_status(eid):
+        try:return video_jobs.get(_uuid(eid))
+        except KeyError:raise HTTPException(404,"unknown video job")
+    @app.post("/api/v1/video-jobs/{eid}/cancel")
+    def video_cancel(eid):
+        try:return video_jobs.cancel(_uuid(eid))
+        except KeyError:raise HTTPException(404,"unknown video job")
+    @app.get("/api/v1/videos/{pid}/{eid}/{kind}")
+    def download_video(pid,eid,kind):
+        if kind not in ("video","manifest"):raise HTTPException(404)
+        directory=folder(pid)/"figures"/_uuid(eid)
+        p=directory/("video.mp4" if kind=="video" else "frames/manifest.json")
+        if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(root):raise HTTPException(404)
+        return FileResponse(p,filename=p.name)
     return app
