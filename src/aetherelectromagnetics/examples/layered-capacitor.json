@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "title": "Layered capacitor • invariant z",
+  "model": {
+    "kind": "electrostatic_fv2d",
+    "domain": {
+      "length_m": [
+        0.02,
+        0.01
+      ],
+      "cells": [
+        80,
+        40
+      ]
+    },
+    "materials": [
+      {
+        "id": "vacuum",
+        "eps_r": 1,
+        "mu_r": 1,
+        "sigma_S_m": 0
+      },
+      {
+        "id": "dielectric",
+        "eps_r": 4,
+        "mu_r": 1,
+        "sigma_S_m": 0
+      }
+    ],
+    "background_material": "vacuum",
+    "regions": [
+      {
+        "id": "slab",
+        "bounds_m": [
+          0.01,
+          0,
+          0.02,
+          0.01
+        ],
+        "material_id": "dielectric"
+      }
+    ],
+    "boundaries": {
+      "xmin": {
+        "kind": "potential",
+        "value_V": 10,
+        "label": "left"
+      },
+      "xmax": {
+        "kind": "potential",
+        "value_V": 0,
+        "label": "right"
+      },
+      "ymin": {
+        "kind": "normal_D",
+        "value_C_m2": 0
+      },
+      "ymax": {
+        "kind": "normal_D",
+        "value_C_m2": 0
+      }
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

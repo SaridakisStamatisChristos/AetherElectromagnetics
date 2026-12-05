@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "title": "Circular current loop • polygon quadrature",
+  "model": {
+    "kind": "loop",
+    "current_A": 3,
+    "radius_m": 0.5,
+    "segments": 128,
+    "exclusion_m": 0.02,
+    "grid": {
+      "x_m": [
+        -1,
+        1
+      ],
+      "y_m": [
+        -1,
+        1
+      ],
+      "z_m": 0.2,
+      "samples": [
+        64,
+        64
+      ]
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

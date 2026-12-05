@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "title": "Manufactured Poisson sine field",
+  "model": {
+    "kind": "electrostatic_fv2d",
+    "domain": {
+      "length_m": [
+        1,
+        1
+      ],
+      "cells": [
+        32,
+        32
+      ]
+    },
+    "sources": [
+      {
+        "id": "manufactured",
+        "kind": "manufactured_sine",
+        "value": 1.7477466210571593e-10,
+        "unit": "C/m^3"
+      }
+    ],
+    "boundaries": {
+      "xmin": {
+        "kind": "potential",
+        "value_V": 0,
+        "label": "left"
+      },
+      "xmax": {
+        "kind": "potential",
+        "value_V": 0,
+        "label": "right"
+      },
+      "ymin": {
+        "kind": "potential",
+        "value_V": 0
+      },
+      "ymax": {
+        "kind": "potential",
+        "value_V": 0
+      }
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

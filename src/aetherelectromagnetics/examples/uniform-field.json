@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "title": "Uniform electric field",
+  "model": {
+    "kind": "uniform_e",
+    "field_V_m": [
+      5,
+      2,
+      0
+    ]
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

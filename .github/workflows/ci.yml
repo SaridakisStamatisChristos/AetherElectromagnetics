@@ -1,0 +1,26 @@
+name: Scoped numerical and workstation verification
+on:
+  push:
+    branches: ['campaign/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scoped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate shipped browser syntax
+        run: node --check src/aetherelectromagnetics/assets/studio.js
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_reference.py tests/test_workstation.py tests/test_properties.py tests/test_mutations.py tests/test_benchmark_contract.py tests/test_r7_scientific.py tests/test_r7_workspace.py tests/test_r7_views.py tests/test_r7_oracles.py tests/test_r7_exports.py tests/test_functional_closure.py tests/test_absolute_closure.py --junitxml=scoped.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-evidence
+          path: scoped.xml

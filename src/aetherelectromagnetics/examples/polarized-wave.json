@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "title": "Circularly polarized plane wave",
+  "model": {
+    "kind": "plane_wave",
+    "frequency_Hz": 300000000,
+    "polarization_real": [
+      1,
+      0
+    ],
+    "polarization_imag": [
+      0,
+      1
+    ]
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

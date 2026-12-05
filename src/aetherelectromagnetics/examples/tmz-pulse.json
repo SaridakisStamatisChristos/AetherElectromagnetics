@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "title": "TMz pulse • reflecting PEC boundaries",
+  "model": {
+    "kind": "tmz2d",
+    "length_m": [
+      1,
+      0.8
+    ],
+    "intervals": [
+      60,
+      48
+    ],
+    "steps": 160,
+    "stride": 2,
+    "materials": [
+      {
+        "id": "dielectric",
+        "eps_r": 4
+      }
+    ],
+    "regions": [
+      {
+        "id": "slab",
+        "material_id": "dielectric",
+        "bounds_m": [
+          0.5,
+          0.2,
+          0.75,
+          0.6
+        ]
+      }
+    ],
+    "current": {
+      "index": [
+        15,
+        24
+      ],
+      "amplitude_A_m2": 0.04,
+      "center_s": 4e-10,
+      "width_s": 1e-10
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

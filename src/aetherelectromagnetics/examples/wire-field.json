@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "title": "Infinite straight wire • right-hand field",
+  "model": {
+    "kind": "wire",
+    "current_A": 3,
+    "exclusion_m": 0.025
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

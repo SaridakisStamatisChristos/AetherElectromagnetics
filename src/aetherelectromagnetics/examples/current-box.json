@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "title": "Finite magnetic vector-potential box",
+  "model": {
+    "kind": "magnetostatic_az2d",
+    "domain": {
+      "length_m": [
+        1,
+        1
+      ],
+      "cells": [
+        40,
+        40
+      ]
+    },
+    "sources": [
+      {
+        "id": "current",
+        "kind": "rectangle",
+        "value": 10,
+        "unit": "A/m^2",
+        "bounds_m": [
+          0.4,
+          0.4,
+          0.6,
+          0.6
+        ]
+      }
+    ],
+    "boundaries": {
+      "xmin": {
+        "kind": "vector_potential",
+        "value_T_m": 0,
+        "label": "left"
+      },
+      "xmax": {
+        "kind": "vector_potential",
+        "value_T_m": 0,
+        "label": "right"
+      },
+      "ymin": {
+        "kind": "vector_potential",
+        "value_T_m": 0
+      },
+      "ymax": {
+        "kind": "vector_potential",
+        "value_T_m": 0
+      }
+    }
+  },
+  "provenance": {
+    "kind": "synthetic_analytic_fixture",
+    "license": "CC0-1.0"
+  }
+}

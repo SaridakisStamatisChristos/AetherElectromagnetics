@@ -1,0 +1,8 @@
+AetherElectromagnetics
+Original source code: Apache-2.0. Original synthetic gallery fixtures: CC0-1.0, as declared in each project.
+Example fields are computed educational models, not measured industrial data.
+Browser HTML/CSS/JavaScript is original; no remote assets or bundled third-party JS.
+Runtime dependencies remain under their respective licenses; installed distribution metadata and license texts are collected by the qualification script.
+FFmpeg/ffprobe and Chromium are separately installed tools, not redistributed in this repository. Their versions and build metadata are captured by native qualification.
+
+Distribution scope: original source and application-only wheel. The optional locally prepared wheelhouse downloads unmodified upstream packages; it is not redistributed as a product bundle. Retain all upstream notices. No blanket license clearance for republishing a wheelhouse, third-party fonts, Chromium or FFmpeg binaries. See docs/Third-party-licenses.md for observed selected versions and bundled component obligations.
