@@ -248,3 +248,21 @@ def compare_fields(left,right,name,index=0,scale_mode="fixed"):
     delta=None if u["time_s"] is None or v["time_s"] is None else v["time_s"]-u["time_s"]
     return {"left":u,"right":v,"common_scale":scale,"left_index":index,"right_index":other_index,"time_difference_s":delta,
             "method":"same physical quantity, nearest recorded physical time; separate native grids; no invented interpolation or pointwise difference"}
+
+def sample_frozen(run,field,index,points_m,method="nearest"):
+    """Bounded vectorized explicit sampling; out-of-support and masks remain undefined."""
+    from .validation import finite
+    if method!="nearest":raise DomainError("only explicit nearest-native sampling is supported")
+    name,z,x,y,t,unit=field_slice(run,field,index);spec=view_spec(run,field)
+    p=finite(points_m,"sample points");dims=1 if y is None else 2
+    if p.ndim!=2 or p.shape[1]!=dims or len(p)>200000:raise DomainError("sample coordinates must be an n-by-spatial-dimension array (maximum 200000)")
+    def nearest(axis,values):
+        i=np.clip(np.searchsorted(axis,values),0,len(axis)-1);j=np.maximum(i-1,0)
+        return np.where(abs(axis[j]-values)<=abs(axis[i]-values),j,i)
+    good=(p[:,0]>=x[0])&(p[:,0]<=x[-1]);ix=nearest(x,p[:,0])
+    if y is None:raw=z[ix];native=x[ix,None]
+    else:
+        good&=(p[:,1]>=y[0])&(p[:,1]<=y[-1]);iy=nearest(y,p[:,1]);raw=z[ix,iy];native=np.column_stack((x[ix],y[iy]))
+    valid=good&np.isfinite(raw);values=np.where(valid,raw,np.nan);native=np.where(good[:,None],native,np.nan)
+    return {"field":name,"unit":unit,"values":values,"valid":valid,"requested_m":p,"native_m":native,"time_s":t,
+            "reason":np.where(~good,"outside_support",np.where(valid,"OK","masked")),"method":"explicit nearest sample","value_kind":spec["kind"]}

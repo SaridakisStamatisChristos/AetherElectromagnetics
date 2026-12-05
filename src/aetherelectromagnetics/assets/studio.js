@@ -97,7 +97,7 @@ function structured(p){
   }
   function render(value,path,parent){
     const key=path.at(-1),raw=schemaAt(path,p),sc=resolved(raw,value);
-    if(path.length>10||key==="kind"||key==="unit"||key==="unit_convention"||key==="constant_set"||key==="dtype")return;
+    if(path.length>10||(key==="kind"&&!(path[1]==="sources"&&path.length===4))||key==="unit"||key==="unit_convention"||key==="constant_set"||key==="dtype")return;
     if(value===null){
       const alternatives=raw.anyOf||raw.oneOf||[];
       const nonNull=alternatives.find(q=>resolved(q).type!=="null");
@@ -138,7 +138,7 @@ function structured(p){
       if(input.type==="checkbox")input.checked=value;else input.value=value;
     }
     input.setAttribute("aria-label",path.join("."));
-    input.addEventListener("change",()=>{try{const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(input.type==="number"&&(input.value.trim()===""||!Number.isFinite(v)||sc.type==="integer"&&!Number.isInteger(v)))throw Error("Valid finite numeric value required");set(path,v);}catch(e){status(e.message);}});
+    input.addEventListener("change",()=>{try{const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(input.type==="number"&&(input.value.trim()===""||!Number.isFinite(v)||sc.type==="integer"&&!Number.isInteger(v)))throw Error("Valid finite numeric value required");if(key==="kind"&&path[1]==="sources"){const data=edited(),src=valueAt(data,path.slice(0,-1));src.kind=v;src.bounds_m=v==="rectangle"?seedValue({},[...path.slice(0,-1),"bounds_m"],data):null;markEdited(data,true);}else set(path,v);}catch(e){status(e.message);}});
     label.append(input);parent.append(label);
     if(nullable)button("Clear "+String(key),()=>set(path,null,true),parent);
   }
@@ -269,7 +269,7 @@ bind("play",()=>{if(playing){pausePlayback();return;}if(times.length<2)throw Err
 async function diagnosticDraw(){if(!runId||!$("diagnosticChoice").value)return;paintHistory(await api("/runs/"+runId+"/diagnostic-series/"+$("diagnosticChoice").value));}
 $("diagnosticChoice").addEventListener("change",()=>diagnosticDraw().catch(e=>status(e.message)));
 $("sweepPreset").addEventListener("change",()=>{try{const v=$("sweepPreset").value;const m=edited().model;
- if(v==="eps"){if(m.materials?.length){$("parameter").value="model.materials.0.eps_r";}else if(m.material){$("parameter").value="model.material.eps_r";}else if("eps_r" in m){$("parameter").value="model.eps_r";}else throw Error("No permittivity parameter in this model");$("values").value="[1,2,4]";}
+ if(v==="eps"){if(m.materials?.length){$("parameter").value="model.materials."+String(m.kind==="electrostatic_fv2d"&&m.materials.length>1?1:0)+".eps_r";}else if(m.material){$("parameter").value="model.material.eps_r";}else if("eps_r" in m){$("parameter").value="model.eps_r";}else throw Error("No permittivity parameter in this model");$("values").value="[1,2,4]";}
  if(v==="grid"){if(!m.domain)throw Error("Select a scalar FV project");$("parameter").value="model.domain.cells";const [x,y]=m.domain.cells;$("values").value=JSON.stringify([[x,y],[2*x,2*y],[4*x,4*y]]);}
  if(v==="frequency"){if(!("frequency_Hz" in m))throw Error("Select an analytic wave or interface");$("parameter").value="model.frequency_Hz";$("values").value=JSON.stringify([m.frequency_Hz/2,m.frequency_Hz,m.frequency_Hz*2]);}
 }catch(e){status(e.message);}});

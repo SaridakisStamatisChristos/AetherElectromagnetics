@@ -58,13 +58,15 @@ with tempfile.TemporaryDirectory() as temp:
         with tempfile.TemporaryDirectory(dir=root) as work:
             start=time.perf_counter();f=frames(r,Path(work)/"frames",fps=30,seconds=6);render=time.perf_counter()-start;start=time.perf_counter();v=video(f,Path(work)/"movie.mp4")
             return {"frame_count":180,"output_bytes":v.stat().st_size,"phases_s":{"frame_render_manifest_s":render,"encode_validate_publish_s":time.perf_counter()-start}}
-    report={"revision":os.environ.get("GITHUB_SHA"),"platform":platform.platform(),"processor":platform.processor(),"logical_cores":psutil.cpu_count(),"memory_bytes":psutil.virtual_memory().total,"python":sys.version,"numpy":np.__version__,"scipy":scipy.__version__,"threads":{k:os.environ.get(k) for k in ("OPENBLAS_NUM_THREADS","OMP_NUM_THREADS")},"workloads":{}}
+    report={"revision":os.environ.get("AETHER_SOURCE_REVISION"),"platform":platform.platform(),"processor":platform.processor(),"logical_cores":psutil.cpu_count(),"memory_bytes":psutil.virtual_memory().total,"python":sys.version,"numpy":np.__version__,"scipy":scipy.__version__,"threads":{k:os.environ.get(k) for k in ("OPENBLAS_NUM_THREADS","OMP_NUM_THREADS")},"workloads":{}}
     cpu=Path("/proc/cpuinfo")
     if cpu.is_file():report["processor"]=next((l.split(":",1)[1].strip() for l in cpu.read_text().splitlines() if l.startswith("model name")),report["processor"])
     stream=io.StringIO()
     with contextlib.redirect_stdout(stream):np.show_config()
     report["numpy_build_configuration"]=stream.getvalue();report["physical_cores"]=psutil.cpu_count(logical=False)
     report["tail_note"]="Five repetitions: maximum is reported; p95 is unstable and not estimated."
+    import subprocess
+    cold_start=time.perf_counter();subprocess.run([sys.executable,"-m","aetherelectromagnetics.cli","doctor","--json"],stdout=subprocess.DEVNULL,check=True);report["cold_doctor_process_s"]=time.perf_counter()-cold_start
     failed=False
     for name,fn,target in [("coulomb",analytic,3),("fv128",lambda:fv(128),5),("fv256",lambda:fv(256),20),("yee4096",wave1,5),("tmz128",wave2,10),("figure",plot,3),("video",movie,180)]:
         row={"target_seconds":target,"repetitions":[]};report["workloads"][name]=row

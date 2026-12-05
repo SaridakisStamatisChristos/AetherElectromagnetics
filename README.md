@@ -100,6 +100,17 @@ aetherem study convergence/project.json --kind refinement
 
 These studies create immutable child runs. The boundary study holds source geometry, density and grid spacing constant; only the finite box changes. The refinement study reports measured continuum error. In the studio choose a field, switch diagnostic charts, set a physical probe, compare runs, and download the figure or data **with its separate provenance manifest**. MP4 fps and duration are presentation settings independent of the Yee timestep.
 
+## Portable contracts and configurable publication
+
+```bash
+aetherem schema all --out schemas
+aetherem exchange-capabilities
+aetherem new periodic --template periodic-mode
+aetherem study periodic/project.json --kind dispersion
+```
+
+[Schema and migration contracts](docs/Schema-contracts.md) · [Publication layouts](docs/Publication.md) · [Isolated scientific batches](docs/Scientific-batches.md)
+
 ## Evidence and roadmap
 
 [Master handoff A–L](docs/Master-Implementation-Handoff.md) · [Acceptance ledger](evidence/requirements.md) · [R7 closure evidence](evidence/r7-results.md) · [License](LICENSE) · [Notices](NOTICE) · [Dependency license review](docs/Third-party-licenses.md) · [Functional closure ledger](evidence/r7-functional-closure.md)

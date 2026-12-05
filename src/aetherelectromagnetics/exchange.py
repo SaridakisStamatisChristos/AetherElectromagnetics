@@ -123,7 +123,7 @@ def exchange_capabilities():
     return {"protocol":SCHEMA,"schema_versions":[1],"kinds":sorted(UNITS),"native_adapters":[],"limits":{"native_field_values":150000,"loss_map_values":250000}}
 
 def negotiate_exchange(peer):
-    if not isinstance(peer,dict) or peer.get("protocol")!=SCHEMA or 1 not in peer.get("schema_versions",[]):raise DomainError("no compatible exchange protocol")
+    if not isinstance(peer,dict) or peer.get("protocol")!=SCHEMA or not isinstance(peer.get("schema_versions"),list) or not all(type(v) is int for v in peer["schema_versions"]) or 1 not in peer["schema_versions"]:raise DomainError("no compatible exchange protocol")
     kinds=peer.get("kinds",[])
     if not isinstance(kinds,list) or any(not isinstance(k,str) for k in kinds):raise DomainError("invalid peer kinds")
     return {"protocol":SCHEMA,"schema_version":1,"kinds":sorted(set(UNITS)&set(kinds)),"native_integration":"UNVERIFIED"}

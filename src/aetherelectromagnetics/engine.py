@@ -148,6 +148,18 @@ def evaluate_points(model,points_m):
     if m.kind=="wire":return wire(points_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.exclusion_m)
     if m.kind=="loop":return loop(points_m,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.segments,m.exclusion_m)
     if m.kind=="uniform_b":return uniform_b(points_m,m.field_T,MU0*m.mu_r)
+    if m.kind=="interface":
+        from .validation import points
+        p=points(points_m);x=p[:,0]
+        z1=np.sqrt(MU0*m.mu_r1/(EPS0*m.eps_r1));z2=np.sqrt(MU0*m.mu_r2/(EPS0*m.eps_r2))
+        coefficients=interface(z1,z2,m.pec);w=2*np.pi*m.frequency_Hz;t=m.time_s
+        k1=w*np.sqrt(EPS0*m.eps_r1*MU0*m.mu_r1);k2=w*np.sqrt(EPS0*m.eps_r2*MU0*m.mu_r2)
+        inc=m.amplitude_V_m*np.cos(k1*x-w*t);ref=m.amplitude_V_m*coefficients["r"]*np.cos(-k1*x-w*t);tra=m.amplitude_V_m*coefficients["t"]*np.cos(k2*x-w*t)
+        e=np.where(x<0,inc+ref,tra);h=np.where(x<0,(inc-ref)/z1,tra/z2)
+        from .validation import check_output
+        check_output(e,h)
+        E=np.zeros_like(p);H=np.zeros_like(p);E[:,1]=e;H[:,2]=h
+        return {**coefficients,"E_V_m":E,"H_A_m":H,"valid":np.ones(len(p),bool),"interface_side":"x=0 uses transmitted-side limit"}
     if m.kind=="plane_wave":
         amp=np.asarray(m.polarization_real)+1j*np.asarray(m.polarization_imag)
         a=plane_wave(points_m,m.time_s,m.frequency_Hz,m.direction,amp,EPS0*m.eps_r,MU0*m.mu_r)
@@ -165,20 +177,16 @@ def evaluate_points(model,points_m):
 
 def _compute(project,cancel=None,progress=None):
     p=Project.model_validate(project);m=p.model
+    from .requests import check_requested_fields
+    check_requested_fields(p)
     project_estimate(p)
     if cancel is not None and cancel():return {"status":"CANCELLED","error":"cancelled before computation"}
     if isinstance(m,ScalarModel):return _static(m)
     if isinstance(m,(Wave1D,Wave2D)):return _waves(m,cancel,progress)
     if m.kind=="interface":
-        z1=np.sqrt(MU0*m.mu_r1/(EPS0*m.eps_r1));z2=np.sqrt(MU0*m.mu_r2/(EPS0*m.eps_r2))
-        a=interface(z1,z2,m.pec)
-        x=np.linspace(-m.length_m/2,m.length_m/2,m.samples)
-        w=2*np.pi*m.frequency_Hz;t=m.time_s
-        k1=w*np.sqrt(EPS0*m.eps_r1*MU0*m.mu_r1);k2=w*np.sqrt(EPS0*m.eps_r2*MU0*m.mu_r2)
-        inc=m.amplitude_V_m*np.cos(k1*x-w*t)
-        ref=m.amplitude_V_m*a["r"]*np.cos(-k1*x-w*t)
-        tra=m.amplitude_V_m*a["t"]*np.cos(k2*x-w*t)
-        return {**a,"x_m":x,"E_y_V_m":np.where(x<0,inc+ref,tra),"H_z_A_m":np.where(x<0,(inc-ref)/z1,tra/z2),"time_s":t,"boundary_model":"normal incidence lossless half spaces; PEC if selected"}
+        x=np.linspace(-m.length_m/2,m.length_m/2,m.samples);pts=np.zeros((len(x),3));pts[:,0]=x
+        a=evaluate_points(m,pts)
+        return {k:a[k] for k in ("r","t","R","T","interface_side")}|{"x_m":x,"E_y_V_m":a["E_V_m"][:,1],"H_z_A_m":a["H_A_m"][:,2],"time_s":m.time_s,"boundary_model":"normal incidence lossless half spaces; PEC if selected"}
     g=m.grid;nx,ny=g.samples
     x=np.linspace(*g.x_m,nx);y=np.linspace(*g.y_m,ny)
     xx,yy=np.meshgrid(x,y,indexing="ij")

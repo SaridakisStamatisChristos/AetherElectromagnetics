@@ -5,12 +5,13 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("wheelhouse",type=Path);p.add_argument("evidence",type=Path);a=p.parse_args()
     root=Path(__file__).resolve().parents[1];house=a.wheelhouse.resolve();out=a.evidence.resolve();out.mkdir(parents=True,exist_ok=True)
     for name in ("wheelhouse.json","requirements.lock"):shutil.copyfile(house/name,out/name)
+    revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     with tempfile.TemporaryDirectory(prefix="Aether qualification μ ") as temp:
         t=Path(temp);venv=t/"native environment"
         subprocess.run([sys.executable,"-m","venv",str(venv)],check=True)
         py=venv/("Scripts/python.exe" if os.name=="nt" else "bin/python")
         env=dict(os.environ,PYTHONPATH=str(root/"scripts/offline_guard"),PIP_NO_INDEX="1",PIP_DISABLE_PIP_VERSION_CHECK="1",
-                 AETHER_EVIDENCE_DIR=str(out),OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS="1",MPLBACKEND="Agg")
+                 AETHER_EVIDENCE_DIR=str(out),AETHER_SOURCE_REVISION=revision,OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS="1",MPLBACKEND="Agg")
         for key in ("PYTHONHOME","VIRTUAL_ENV"):env.pop(key,None)
         subprocess.run([str(py),"-m","pip","install","--no-index","--find-links",str(house),"--require-hashes","-r",str(house/"requirements.lock")],cwd=t,env=env,check=True)
         subprocess.run([str(py),"-c","import socket; from aetherelectromagnetics import __file__ as f; assert 'site-packages' in f;\ntry: socket.getaddrinfo('example.com',443)\nexcept OSError: pass\nelse: raise AssertionError('guard failed')"],cwd=t,env=env,check=True)
@@ -24,13 +25,13 @@ def main():
         record=json.loads((out/"solve.json").read_text(encoding="utf-8"))
         run("-m","aetherelectromagnetics.cli","plot",record["run"],"--out",str(out/"installed-plot.png"))
         run(str(root/"scripts/sbom.py"),str(out))
+        run("-m","aetherelectromagnetics.cli","schema","all","--out",str(out/"schemas"))
         run(str(root/"fixtures/reference_em.py"),filename="independent-reference.txt")
         run("-m","pytest","-q",str(root/"tests"),"--junitxml="+str(out/"native.xml"))
         if os.environ.get("AETHER_BENCHMARK")=="1":run(str(root/"benchmarks/run.py"),str(out/"benchmarks"))
     for name in ("ffmpeg","ffprobe"):
         result=subprocess.run([name,"-version"],capture_output=True,text=True,check=True)
         (out/(name+"-version.txt")).write_text(result.stdout,encoding="utf-8")
-    revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     (out/"revision.txt").write_text(revision+"\n"+platform.platform()+"\n"+sys.version,encoding="utf-8")
     import xml.etree.ElementTree as ET
     report=ET.parse(out/"native.xml")

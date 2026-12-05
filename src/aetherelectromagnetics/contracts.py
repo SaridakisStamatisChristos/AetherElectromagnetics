@@ -2,7 +2,7 @@
 from typing import Annotated,Literal,Any
 from uuid import UUID
 from pathlib import Path
-from pydantic import BaseModel,ConfigDict,Field,ValidationError
+from pydantic import BaseModel,ConfigDict,Field,ValidationError,TypeAdapter
 from .models import Project
 from .validation import DomainError
 
@@ -41,28 +41,87 @@ class RunRecord(Record):
     requested_model:dict[str,Any]
     provenance:dict[str,Any]
     diagnostics:dict[str,Any]
-class ExchangeRecord(Record):
+class ExchangeBase(Record):
     schema:Literal["aether-em-exchange-v1"]
-    kind:Literal["capacitance_per_length","joule_heat_density","wave_probe","scholar_evidence","native_field","experiment"]
     run_id:UUID
     run_manifest_sha256:Hash
     project_id:UUID
     fingerprint:Hash
-    payload:dict[str,Any]
     sha256:Hash
+class CapacitancePayload(Record):
+    unit:Literal["F/m"]
+    value:Annotated[float,Field(ge=0)]
+    invariant_axis:Literal["z"]
+    source:str
+class HeatPayload(Record):
+    unit:Literal["J/m^3"]
+    values:list[float]|list[list[float]]
+    shape:list[Nat]
+    x_m:list[float]
+    y_m:list[float]|None
+    time_s:tuple[float,float]
+    quadrature:str
+    native:Literal["electric nodes"]
+class ProbePayload(Record):
+    unit:Literal["V/m","A/m"]
+    field:Literal["E_y_V_m","E_z_V_m","H_z_A_m","H_x_A_m","H_y_A_m"]
+    index:list[Nat]
+    coordinates_m:list[float]
+    time_s:list[float]
+    values:list[float]
+    native_offsets:dict[str,str]
+class ScholarPayload(Record):
+    unit:Literal["1"]
+    title:str
+    model:str
+    status:Literal["OK"]
+    constant_set:str
+    artifacts:dict[str,Hash]
+    diagnostics:dict[str,Any]
+    provenance:dict[str,Any]
+class ExperimentPayload(Record):
+    unit:Literal["1"]
+    project:Project
+    semantic_sha256:Hash
+    environment:dict[str,str]
+class NativePayload(Record):
+    unit:str
+    field:str
+    project:Project
+    fields:dict[str,FieldRecord]
+    values:dict[str,Any]
+class CapacitancePacket(ExchangeBase):
+    kind:Literal["capacitance_per_length"]
+    payload:CapacitancePayload
+class HeatPacket(ExchangeBase):
+    kind:Literal["joule_heat_density"]
+    payload:HeatPayload
+class ProbePacket(ExchangeBase):
+    kind:Literal["wave_probe"]
+    payload:ProbePayload
+class ScholarPacket(ExchangeBase):
+    kind:Literal["scholar_evidence"]
+    payload:ScholarPayload
+class ExperimentPacket(ExchangeBase):
+    kind:Literal["experiment"]
+    payload:ExperimentPayload
+class NativePacket(ExchangeBase):
+    kind:Literal["native_field"]
+    payload:NativePayload
+ExchangeRecord=TypeAdapter(Annotated[CapacitancePacket|HeatPacket|ProbePacket|ScholarPacket|ExperimentPacket|NativePacket,Field(discriminator="kind")])
 
 def validate_run_record(data):
     try:return RunRecord.model_validate(data)
     except ValidationError as e:raise DomainError("invalid run v2 structural contract") from e
 
 def validate_exchange_record(data):
-    try:return ExchangeRecord.model_validate(data)
+    try:return ExchangeRecord.validate_python(data)
     except ValidationError as e:raise DomainError("invalid exchange envelope") from e
 
 SCHEMAS={"project-v1":Project,"run-v2":RunRecord,"field-v2":FieldRecord,"exchange-v1":ExchangeRecord}
 def schema(name):
     if name not in SCHEMAS:raise DomainError("unknown schema")
-    return {"$schema":"https://json-schema.org/draft/2020-12/schema",**SCHEMAS[name].model_json_schema()}
+    return {"$schema":"https://json-schema.org/draft/2020-12/schema",**(SCHEMAS[name].json_schema() if name=="exchange-v1" else SCHEMAS[name].model_json_schema())}
 def write_schemas(directory):
     from .workspace import atomic_json
     d=Path(directory);d.mkdir(parents=True,exist_ok=True)

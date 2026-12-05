@@ -5,20 +5,22 @@ from .resources import project_estimate
 import numpy as np
 from pydantic import ValidationError
 from .models import Project
-from .engine import compute,evaluate_points,METHODS
+from .engine import compute,evaluate_points as _analytic_points,METHODS
+from .requests import check_requested_fields
 from .workspace import load_project,load_run,publish,save_project
 from .validation import DomainError,ResourceLimit
 
 def validate(project):
     try:
         p=Project.model_validate(project)
+        fields=check_requested_fields(p)
         budget=project_estimate(p)
         m=p.model
         realized={"kind":m.kind}
         if hasattr(m,"domain"):realized.update(cells=list(m.domain.cells),origin_m=list(m.domain.origin_m),spacing_m=(np.array(m.domain.length_m)/m.domain.cells).tolist())
         elif hasattr(m,"intervals"):
             n=np.atleast_1d(m.intervals);L=np.atleast_1d(m.length_m);realized.update(intervals=n.tolist(),spacing_m=(L/n).tolist())
-        return {"status":"OK","project":p.model_dump(mode="json"),"budget":budget.report(),"realized":realized,"issues":[]}
+        return {"status":"OK","project":p.model_dump(mode="json"),"budget":budget.report(),"realized":realized,"available_field_family":fields,"issues":[]}
     except ResourceLimit as e:return {"status":"RESOURCE_LIMIT","error":str(e),"issues":[{"path":"model","code":"RESOURCE_LIMIT","message":str(e)}]}
     except ValidationError as e:
         return {"status":"DOMAIN_ERROR","error":str(e),"issues":[{"path":".".join(map(str,x["loc"])),"code":x["type"],"message":x["msg"]} for x in e.errors(include_url=False,include_context=False,include_input=False)]}
@@ -182,3 +184,14 @@ def dispersion_study(project,factors=(1,2,4),workspace="workspace"):
         if a["status"]==b["status"]=="OK" and a["relative_phase_error"]>0 and b["relative_phase_error"]>0:
             b["observed_order"]=float(np.log(a["relative_phase_error"]/b["relative_phase_error"])/np.log(b["factor"]/a["factor"]))
     return {"method":"actual native eigenmode runs; fixed physical domain, CFL and observation time; discrete-versus-continuum frequency","cases":rows}
+
+def evaluate_points(model,points_m,field=None,index=0,method="nearest"):
+    """Analytic 3D evaluation, or explicit nearest sampling of stored native fields."""
+    from .workspace import Run
+    if isinstance(model,(Run,str,Path)):
+        from .views import sample_frozen
+        if field is None:raise DomainError("stored evaluation requires a named field")
+        return sample_frozen(model,field,index,points_m,method)
+    if field is not None or index!=0 or method!="nearest":raise DomainError("analytic evaluation takes a model and physical points only")
+    if isinstance(model,Project):model=model.model
+    return _analytic_points(model,points_m)

@@ -89,7 +89,7 @@ class ScalarModel(Frozen):
     regions:tuple[Region,...]=()
     sources:tuple[Source,...]=()
     boundaries:dict[Side,Boundary]
-    gauge:tuple[int,int]=(0,0)
+    gauge:tuple[Annotated[int,Field(strict=True)],Annotated[int,Field(strict=True)]]=(0,0)
     @model_validator(mode="after")
     def physical(self):
         if np.prod(self.domain.cells)>160000:raise ValueError("direct sparse reference cell budget")
@@ -117,6 +117,22 @@ class ScalarModel(Frozen):
                 if label in labels and labels[label]!=value:raise ValueError("contradictory electrode boundary values")
                 labels[label]=value
         if any(not 0<=g<n for g,n in zip(self.gauge,self.domain.cells)):raise ValueError("gauge outside grid")
+        if all(b.kind in ("normal_D","normal_reluctivity_flux") for b in self.boundaries.values()):
+            # Exact native cell sum for each admitted source, no sparse allocation.
+            nx,ny=self.domain.cells;lx,ly=self.domain.length_m;area=(lx/nx)*(ly/ny)
+            total=absolute=0.
+            for s in self.sources:
+                if s.kind=="uniform":weight=nx*ny
+                elif s.kind=="rectangle":
+                    i,j,I,J=aligned(s.bounds_m,self.domain);weight=(I-i)*(J-j)
+                else:weight=float(np.sin(np.pi*(np.arange(nx)+.5)/nx).sum()*np.sin(np.pi*(np.arange(ny)+.5)/ny).sum())
+                value=s.value*weight*area;total+=value;absolute+=abs(value)
+            flux=[]
+            for side,b in self.boundaries.items():
+                value=b.value_C_m2 if electric else b.value_A_m
+                flux.append(value*(ly if side.startswith("x") else lx))
+            scale=max(absolute,sum(map(abs,flux)),1e-300)
+            if not np.isfinite([total,scale,*flux]).all() or abs(total-sum(flux))>1e-12*scale:raise ValueError("incompatible pure Neumann net source/flux")
         return self
 
 class SampleGrid(Frozen):
@@ -240,7 +256,7 @@ class InterfaceModel(Frozen):
     time_s:Real=0.
     samples:Annotated[int,Field(strict=True,ge=2,le=2048)]=256
 class Pulse(Frozen):
-    index:tuple[int,...]
+    index:tuple[Annotated[int,Field(strict=True)],...]
     amplitude_A_m2:Real
     center_s:Nonnegative
     width_s:Positive
@@ -303,7 +319,7 @@ class Wave2D(WaveBase):
     intervals:tuple[Annotated[int,Field(strict=True,ge=2,le=512)],Annotated[int,Field(strict=True,ge=2,le=512)]]
     materials:tuple[Material,...]=()
     regions:tuple[Region,...]=()
-    mode:tuple[int,int]|None=None
+    mode:tuple[Annotated[int,Field(strict=True)],Annotated[int,Field(strict=True)]]|None=None
     @model_validator(mode="after")
     def check(self):
         if self.mode and (self.material.sigma_S_m or self.regions or any(not 1<=m<n for m,n in zip(self.mode,self.intervals))):raise ValueError("invalid homogeneous lossless cavity mode")
