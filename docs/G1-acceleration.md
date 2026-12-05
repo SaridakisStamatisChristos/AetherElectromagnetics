@@ -16,4 +16,6 @@ Serial float64 nopython kernels with fastmath disabled. Separate H and E passes,
 
 ## Evidence
 
-Run `python -m pytest -q tests/test_numba_backend.py` with the accelerated extra, and `python scripts/g1_benchmark.py --repeats 10`. Scoped Linux experiment first; Windows/Ubuntu native accelerated qualification, measured peak memory and license capture required before integration. No benchmark or release claim until observed.
+Run `python -m pytest -q qualification/g1/test_numba_backend.py` with the accelerated extra, and `python scripts/g1_benchmark.py --repeats 10`. Scoped Linux experiment first; Windows/Ubuntu native accelerated qualification, measured peak memory and license capture required before integration. No benchmark or release claim until observed.
+
+Second serial candidate: remove modulo from periodic stencils, split native TMz extra row/column, aggregate finite predicates and evaluate them once per pass (every defined cell is still checked), skip provably zero PEC endpoint work with both buffers initialized to zero. Retain the first measured candidate at 6ef5a22e17696d40c7da18ab6705210720f6e921. New independent boundary-face and overflow tests; optional tests live outside the default reference-only qualification suite.

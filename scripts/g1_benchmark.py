@@ -81,16 +81,28 @@ def memory_trial(name,backend):
     thread=threading.Thread(target=sample,daemon=True)
     thread.start()
     try:
+        from aetherelectromagnetics.backends import select
+        start=perf_counter()
+        select(backend)
+        import_s=perf_counter()-start
         profile={}
         cold,result=elapsed(name,backend,profile)
+        assert result['status']=='OK'
+        samples.append(process.memory_info().rss)
+        cold_peak=max(samples)
+        del result
+        samples.clear()
+        samples.append(process.memory_info().rss)
         warm,other=elapsed(name,backend)
         samples.append(process.memory_info().rss)
     finally:
         stop.set()
         thread.join()
-    assert result["status"]==other["status"]=="OK"
-    return dict(cold_first_s=cold,warm_s=warm,first_profile=profile,
-                rss_baseline_bytes=samples[0],rss_peak_sample_bytes=max(samples),
+    assert other["status"]=="OK"
+    return dict(backend_import_s=import_s,cold_first_s=cold,warm_s=warm,
+                estimated_first_call_overhead_s=max(0.,cold-warm),first_profile=profile,
+                cold_peak_sample_bytes=cold_peak,warm_peak_sample_bytes=max(samples),
+                rss_baseline_bytes=samples[0],rss_peak_sample_bytes=max(cold_peak,max(samples)),
                 rss_sampling_interval_s=.005)
 
 
@@ -132,7 +144,7 @@ def main():
                 [sys.executable,str(Path(__file__).resolve()),"--memory",name,backend],text=True))
         a,b=stats(times["numpy"]),stats(times["numba"])
         record=dict(numpy=a,numba=b,median_speedup=a["median_s"]/b["median_s"],
-                    paired_speedup=stats([x/y for x,y in zip(times["numpy"],times["numba"])]),
+                    paired_speedup={k.replace("_s","").replace("seconds","ratios"):v for k,v in stats([x/y for x,y in zip(times["numpy"],times["numba"])]).items()},
                     worst_normalized_error=worst,profiles=profiles,memory=memory)
         report["cases"][name]=record
         print(f"{name}: {a['median_s']:.6f}s -> {b['median_s']:.6f}s "

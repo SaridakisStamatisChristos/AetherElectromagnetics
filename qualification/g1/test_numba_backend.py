@@ -1,6 +1,8 @@
 """Differential and independent scientific oracles for the optional JIT."""
 import functools
 import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tests'))
 import numpy as np
 import pytest
 from aetherelectromagnetics.yee import yee1d, tmz2d

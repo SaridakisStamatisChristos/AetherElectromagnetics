@@ -1,6 +1,7 @@
 """Reference SI Yee time stepping; native electric integer and magnetic half times."""
 import numpy as np
 from time import perf_counter
+from math import isfinite
 from .constants import EPS0,MU0
 from .backends import select
 from .validation import DomainError,ResourceLimit,finite,scalar,integer,native,check_output
@@ -89,7 +90,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
     if kernels is not None:
         e,hm,ep,m,h_step,a,b,sig=map(np.ascontiguousarray,(e,hm,ep,m,h_step,a,b,sig))
         hp=np.empty_like(hm)
-        new=np.empty_like(e)
+        new=np.zeros_like(e)
     status="OK";setup_s=clock()-start
     fused_s=0.
     for j in range(steps+1):
@@ -128,7 +129,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
             w,q=kernels.electric_1d(e,hp,new,a,b,sig,np.ascontiguousarray(J),loss_map,dt,dx,boundary=="periodic")
             work.append(work[-1]+w)
             loss.append(loss[-1]+q)
-            if not np.isfinite(work[-1]) or not np.isfinite(loss[-1]):
+            if not isfinite(work[-1]) or not isfinite(loss[-1]):
                 raise FloatingPointError("nonfinite defined output")
             e,new=new,e
             hm,hp=hp,hm
@@ -183,7 +184,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     if kernels is not None:
         e,hx,hy,ep,mx,my,hx_step,hy_step,a,b,sig=map(np.ascontiguousarray,
             (e,hx,hy,ep,mx,my,hx_step,hy_step,a,b,sig))
-        px=np.empty_like(hx);py=np.empty_like(hy);new=np.empty_like(e)
+        px=np.empty_like(hx);py=np.empty_like(hy);new=np.zeros_like(e)
     status="OK";setup_s=clock()-start
     fused_s=0.
     for j in range(steps+1):
@@ -224,7 +225,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
         else:
             w,q=kernels.electric_2d(e,px,py,new,a,b,sig,np.ascontiguousarray(J),loss_map,dt,dx,dy)
             work.append(work[-1]+w);loss.append(loss[-1]+q)
-            if not np.isfinite(work[-1]) or not np.isfinite(loss[-1]):
+            if not isfinite(work[-1]) or not isfinite(loss[-1]):
                 raise FloatingPointError("nonfinite defined output")
             e,new=new,e
             hx,px=px,hx
