@@ -2,6 +2,8 @@ import json,os,socket,subprocess,sys,time,urllib.request
 from pathlib import Path
 import pytest
 from aetherelectromagnetics.gallery import list_examples
+from aetherelectromagnetics import load_run
+from aetherelectromagnetics.views import probe,field_slice
 
 @pytest.mark.browser
 def test_real_browser_gallery(tmp_path):
@@ -59,6 +61,46 @@ def test_real_browser_gallery(tmp_path):
                     response=page.request.get(base+href if href.startswith("/") else href)
                     assert response.ok and b"<svg" in response.body()
                     page.screenshot(path=str(out/("gallery-"+name+".png")))
+                    project_id=data["project_id"]
+                    run_id=page.locator("#runs").input_value()
+                    frozen=load_run(tmp_path/"workspace/projects"/project_id/"runs"/run_id)
+                    if name=="layered-capacitor":
+                        page.locator("#field").select_option("D_x_C_m2")
+                        _,_,x,y,_,_=field_slice(frozen,"D_x_C_m2",0)
+                        rows=[]
+                        for i,j in [(i,j) for i in (0,len(x)//3,2*len(x)//3,len(x)-1) for j in (0,len(y)//2,len(y)-1)]:
+                            page.locator("#px").fill(str(x[i]));page.locator("#py").fill(str(y[j]))
+                            page.locator("#probeResult").evaluate("(el)=>el.textContent=''")
+                            page.locator("#probe").click()
+                            expect(page.locator("#probeResult")).not_to_have_text("",timeout=15000)
+                            actual=json.loads(page.locator("#probeResult").inner_text())
+                            expected=probe(frozen,"D_x_C_m2",0,float(x[i]),float(y[j]))
+                            assert actual==expected
+                            rows.append(actual)
+                        (out/"browser-native-probes.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
+                        valid=json.loads(page.locator("#editor").input_value())
+                        invalid=json.loads(json.dumps(valid));invalid["model"]["materials"][0]["eps_r"]=-1
+                        page.locator("#editor").fill(json.dumps(invalid))
+                        expect(page.locator("#run")).to_be_disabled(timeout=15000)
+                        page.locator("#editor").fill(json.dumps(valid))
+                        expect(page.locator("#run")).to_be_enabled(timeout=15000)
+                    presets={"layered-capacitor":("eps","[1,2,4,-1]"),
+                             "poisson-manufactured":("grid","[[16,16],[32,32],[64,64]]"),
+                             "polarized-wave":("frequency",None)}
+                    if name in presets:
+                        preset,values=presets[name]
+                        page.locator("#sweepPreset").select_option(preset)
+                        if values is not None:page.locator("#values").fill(values)
+                        page.locator("#sweepResult").evaluate("(el)=>el.textContent=''")
+                        page.locator("#sweep").click()
+                        expect(page.locator("#sweepResult")).to_contain_text("run_id",timeout=60000)
+                        result=json.loads(page.locator("#sweepResult").inner_text())
+                        ok=[v for v in result if v["status"]=="OK"]
+                        assert len(ok)==3 and len({v["run_id"] for v in ok})==3
+                        if preset=="eps":assert result[-1]["status"]=="DOMAIN_ERROR"
+                        for v in ok:assert load_run(tmp_path/"workspace/projects"/project_id/"runs"/v["run_id"]).status=="OK"
+                        expect(page.locator("#canvas2")).to_be_visible(timeout=15000)
+                        (out/("browser-sweep-"+preset+".json")).write_text(json.dumps(result,indent=2),encoding="utf-8")
                 page.set_viewport_size({"width":720,"height":1000})
                 page.screenshot(path=str(out/"studio-narrow.png"))
                 page.set_viewport_size({"width":1920,"height":1080})
