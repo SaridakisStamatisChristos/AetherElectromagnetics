@@ -378,10 +378,15 @@ def publish(project,workspace,result,status="OK",elapsed=0.):
                 f.flush()
                 os.fsync(f.fileno())
         import scipy
-        from importlib.metadata import version
+        from importlib.metadata import version,PackageNotFoundError
+        backend="numba-v0.1" if p.solver.method=="yee_numba" else "reference-v0.1"
         environment={"implementation_sha256":implementation_hash(),"numpy":np.__version__,
             "scipy":scipy.__version__,"python":sys.version,"platform":platform.platform(),
-            "backend":"reference-v0.1","package":version("aetherelectromagnetics")}
+            "backend":backend,"package":version("aetherelectromagnetics")}
+        if p.solver.method=="yee_numba":
+            for name in ("numba","llvmlite"):
+                try:environment[name]=version(name)
+                except PackageNotFoundError:environment[name]="unavailable"
         fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],
             "environment":environment}))
         atomic_json(stage/"input.json",data)
@@ -391,7 +396,7 @@ def publish(project,workspace,result,status="OK",elapsed=0.):
         manifest={"schema_version":1,"metadata_version":3,"run_id":run_id,"project_id":str(p.project_id),
             "revision":p.revision,
                   "status":status,"created_utc":datetime.now(timezone.utc).isoformat(),"elapsed_s":elapsed,
-                  "fingerprint":fingerprint,"constant_set":CONSTANT_SET,"backend":"reference-v0.1",
+                  "fingerprint":fingerprint,"constant_set":CONSTANT_SET,"backend":backend,
                       "environment":environment,
                   "artifacts":inventory,"fields":{k:_field_metadata(k,v,data["model"],arrays) for k,
                       v in arrays.items()},

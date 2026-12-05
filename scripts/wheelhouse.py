@@ -4,11 +4,12 @@ from pathlib import Path
 from packaging.utils import parse_wheel_filename
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("out",type=Path);p.add_argument("--qualification",action="store_true");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("out",type=Path);p.add_argument("--qualification",action="store_true");p.add_argument("--accelerated",action="store_true");a=p.parse_args()
     root=Path(__file__).resolve().parents[1];out=a.out.resolve()
     out.mkdir(parents=True,exist_ok=True)
     if any(out.glob("*.whl")):raise SystemExit("use empty wheelhouse to avoid mixing ABI or versions")
-    spec=str(root)+("[test,qualification]" if a.qualification else "")
+    extras=(["test","qualification"] if a.qualification else [])+(["accelerated"] if a.accelerated else [])
+    spec=str(root)+("["+",".join(extras)+"]" if extras else "")
     subprocess.run([sys.executable,"-m","pip","wheel","--wheel-dir",str(out),spec],check=True)
     records=[];names=set()
     for f in sorted(out.glob("*.whl")):

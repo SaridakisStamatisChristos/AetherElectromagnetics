@@ -130,7 +130,7 @@ function structured(p){
     }
     const label=document.createElement("label");label.textContent=String(key).replaceAll("_"," ");let input;
     let choices=sc.enum;
-    if(path.join(".")==="solver.method")choices=["auto",p.model.kind.endsWith("fv2d")||p.model.kind==="magnetostatic_az2d"?"fv_direct":["yee1d","tmz2d"].includes(p.model.kind)?"yee_reference":"analytic"];
+    if(path.join(".")==="solver.method")choices=["yee1d","tmz2d"].includes(p.model.kind)?["auto","yee_reference","yee_numba"]:["auto",p.model.kind.endsWith("fv2d")||p.model.kind==="magnetostatic_az2d"?"fv_direct":"analytic"];
     if(choices){input=document.createElement("select");options(input,choices.map(x=>[String(x),String(x)]));input.value=value;}
     else{
       input=document.createElement("input");input.type=typeof value==="number"?"number":typeof value==="boolean"?"checkbox":"text";

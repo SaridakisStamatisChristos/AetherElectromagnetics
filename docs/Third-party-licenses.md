@@ -27,3 +27,7 @@ Actual inspected predecessor: Ubuntu / Python 3.12, revision 2193e37b, [native a
 | Test and qualification only | see SBOM | pytest, hypothesis (MPL-2.0), HTTPX, Playwright (Apache-2.0 and packaged Node notices), psutil and transitives |
 
 Upstream URLs, all actual installed versions (including test-only transitives), license metadata and complete license text hashes are captured by `scripts/sbom.py` in each native qualification artifact. The artifact records distinguish exact packaged text from declared metadata. The archive is not the redistributed dependency bundle. FFmpeg licensing depends on the externally installed build and encoder options; no bundled executable is approved. Chromium is used as a separately installed test runtime. Exact candidate platform artifacts require review before F4 can close; no legal compliance claim is made from the inventory alone.
+
+## G1 experimental optional backend
+
+Numba (BSD 2-Clause), llvmlite (BSD 2-Clause, with bundled LLVM under its own license terms) are optional; exact installed wheel notices and LLVM exceptions must be captured and reviewed on each platform before distributing an accelerated wheelhouse. No binary redistribution is authorized by this source-only experiment. See [G1](G1-acceleration.md).

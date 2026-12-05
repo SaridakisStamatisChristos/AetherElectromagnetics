@@ -339,7 +339,7 @@ class Wave2D(WaveBase):
 
 Model=Annotated[ScalarModel|CoulombModel|UniformEModel|PlatesModel|WireModel|LoopModel|UniformBModel|PlaneModel|InterfaceModel|Wave1D|Wave2D,Field(discriminator="kind")]
 class Solver(Frozen):
-    method:Literal["auto","fv_direct","analytic","yee_reference"]="auto"
+    method:Literal["auto","fv_direct","analytic","yee_reference","yee_numba"]="auto"
     dtype:Literal["float64"]="float64"
     constant_set:Literal["educational_mu0_v1"]=CONSTANT_SET
 class Outputs(Frozen):
@@ -371,7 +371,8 @@ class Project(Frozen):
     def solver_matches(self):
         kind=self.model.kind
         method="fv_direct" if kind in ("electrostatic_fv2d","magnetostatic_az2d") else "yee_reference" if kind in ("yee1d","tmz2d") else "analytic"
-        if self.solver.method not in ("auto",method):raise ValueError("solver incompatible with model")
+        allowed=("auto",method,"yee_numba") if method=="yee_reference" else ("auto",method)
+        if self.solver.method not in allowed:raise ValueError("solver incompatible with model")
         return self
 
 def validate_project(data):

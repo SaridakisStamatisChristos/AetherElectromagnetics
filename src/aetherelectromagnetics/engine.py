@@ -91,10 +91,10 @@ def _pulse(source,shape):
         return result
     return current
 
-def _waves(m,cancel,progress):
+def _waves(m,cancel,progress,backend="numpy"):
     mat=m.material
     common=dict(steps=m.steps,stride=m.stride,dt=m.dt_s,safety=m.safety,mode=m.mode,cancel=cancel,
-        progress=progress)
+        progress=progress,backend=backend)
     if isinstance(m,Wave1D):
         shape=(m.intervals+(m.boundary=="pec"),)
         mats={a.id:a for a in (mat,*m.materials)}
@@ -258,7 +258,7 @@ def _compute(project,cancel=None,progress=None):
     if isinstance(m,ScalarModel):
         return _static(m)
     if isinstance(m,(Wave1D,Wave2D)):
-        return _waves(m,cancel,progress)
+        return _waves(m,cancel,progress,backend="numba" if p.solver.method=="yee_numba" else "numpy")
     if m.kind=="interface":
         x=np.linspace(-m.length_m/2,m.length_m/2,m.samples)
         pts=np.zeros((len(x),3))
@@ -384,7 +384,8 @@ def compute(project,cancel=None,progress=None):
     p=Project.model_validate(project)
     if p.model.kind not in METHODS:
         raise DomainError("unsupported model")
-    if p.solver.method not in ("auto",METHODS[p.model.kind]):
+    allowed=("auto",METHODS[p.model.kind],"yee_numba") if p.model.kind in ("yee1d","tmz2d") else ("auto",METHODS[p.model.kind])
+    if p.solver.method not in allowed:
         raise DomainError("incompatible solver")
     result=_compute(p,cancel=cancel,progress=progress)
     if result.get("status","OK")=="OK":

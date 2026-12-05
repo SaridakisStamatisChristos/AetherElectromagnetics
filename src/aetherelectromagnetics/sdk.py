@@ -14,6 +14,9 @@ def validate(project):
     try:
         p=Project.model_validate(project)
         fields=check_requested_fields(p)
+        if p.solver.method=="yee_numba":
+            from .backends import select
+            select("numba")
         budget=project_estimate(p)
         m=p.model
         realized={"kind":m.kind}
@@ -62,7 +65,7 @@ def capabilities(workspace=None):
     from importlib.metadata import version,PackageNotFoundError
     versions={}
     for name in ("aetherelectromagnetics","numpy","scipy","matplotlib","pydantic","fastapi","uvicorn",
-        "playwright"):
+        "playwright","numba","llvmlite"):
         try:
             versions[name]=version(name)
         except PackageNotFoundError:
@@ -76,7 +79,8 @@ def capabilities(workspace=None):
         except OSError:
             writable=False
     from .exchange import exchange_capabilities
-    return {"exchange":exchange_capabilities(),"versions":versions,"workspace_writable":writable,
+    from .backends import numba_status
+    return {"accelerated":numba_status(),"exchange":exchange_capabilities(),"versions":versions,"workspace_writable":writable,
         "optional":{"video":{"available":bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
         "reason":None if shutil.which("ffmpeg") and shutil.which("ffprobe") else "FFmpeg and ffprobe required"}} ,"backend":"reference-v0.1","python":sys.version,"platform":platform.platform(),
             "numpy":np.__version__,"scipy":scipy.__version__,"cpu":True,

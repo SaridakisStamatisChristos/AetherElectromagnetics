@@ -40,7 +40,8 @@ def project_estimate(p):
         frames=1+(m.steps+m.stride-1)//m.stride
         if frames>200:raise ResourceLimit("saved-frame budget")
         arrays=native*8*(frames*(2 if k=="yee1d" else 3)+30)
-        worker=96*1024**2+2*arrays
+        # LLVM runtime/JIT allowance is a planning estimate, not a measured cap.
+        worker=(256 if p.solver.method=="yee_numba" else 96)*1024**2+2*arrays
         return Estimate(k,native,frames,arrays,worker,native*m.steps,
                         "native staggered fields, saved states and publication copies").enforce()
     if k=="interface":
