@@ -1,0 +1,43 @@
+name: G1 accelerated scientific comparison
+on:
+  push:
+    branches: ['campaign/g1-numba']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      NUMBA_NUM_THREADS: '1'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install packaging
+      - name: Prepare explicit hashed wheelhouse
+        run: python scripts/wheelhouse.py wheelhouse --accelerated --qualification
+      - name: Install accelerated wheel offline
+        run: |
+          python -m venv .g1-venv
+          .g1-venv/bin/python -m pip install --no-index --find-links wheelhouse --require-hashes -r wheelhouse/requirements.lock
+          .g1-venv/bin/python -m pip check
+      - name: Accelerated scientific tests
+        run: .g1-venv/bin/python -m pytest -q tests/test_numba_backend.py --junitxml=g1-tests.xml
+      - name: Paired ten-run end-to-end benchmark
+        run: .g1-venv/bin/python scripts/g1_benchmark.py --repeats 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-scoped-evidence
+          path: |
+            g1-tests.xml
+            g1-benchmark.json
+            wheelhouse/wheelhouse.json
+            wheelhouse/requirements.lock
