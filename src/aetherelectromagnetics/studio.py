@@ -15,7 +15,7 @@ from .worker import Jobs
 from .study_jobs import StudyJobs
 from .video_jobs import VideoJobs
 from .figure import field_slice,probe,scale_for,make_figure,PRESETS
-from .views import available_views,preview_field,compare_fields,probe_history
+from .views import available_views,preview_field,compare_fields,probe_history,sample_frozen
 from .export import export
 from .series import diagnostic_series
 from .contracts import schema,SCHEMAS
@@ -177,6 +177,11 @@ def create_app(workspace=".",port=8772):
         return compare_fields(find_run(rid),find_run(other),field,index,scale_mode)
     @app.get("/api/v1/runs/{rid}/probe")
     def sample(rid,field:str,index:int,x_m:float,y_m:float|None=None):return probe(find_run(rid),field,index,x_m,y_m)
+    @app.post("/api/v1/runs/{rid}/sample-points")
+    def sample_points(rid,data:dict):
+        result=sample_frozen(find_run(rid),data.get("field"),data.get("index",0),data.get("points_m"),data.get("method","nearest"))
+        from .export import _json_value
+        return {k:_json_value(v) for k,v in result.items()}
     @app.post("/api/v1/runs/{rid}/force")
     def force(rid,data:dict):
         return prescribed_force(find_run(rid),data.get("charge_C"),data.get("velocity_m_s"),data.get("x_m"),data.get("y_m"))

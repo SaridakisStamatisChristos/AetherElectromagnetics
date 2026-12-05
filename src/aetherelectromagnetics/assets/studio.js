@@ -90,7 +90,7 @@ function scheduleValidation(){
   },160);
 }
 function structured(p){
-  const root=$("structured");root.replaceChildren();
+  const root=$("structured"),opened=new Set([...root.querySelectorAll("details[open]")].map(d=>d.dataset.path));root.replaceChildren();
   function button(label,fn,parent){const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",()=>{try{fn();}catch(e){status(e.message);}});parent.append(b);return b;}
   function set(path,value,rebuild=false){
     const data=edited();let node=data;for(const k of path.slice(0,-1))node=node[k];node[path.at(-1)]=value;markEdited(data,rebuild);
@@ -114,7 +114,7 @@ function structured(p){
     }
     const nullable=(raw.anyOf||[]).some(q=>resolved(q).type==="null");
     if(typeof value==="object"){
-      const d=document.createElement("details"),summary=document.createElement("summary");summary.textContent=String(key).replaceAll("_"," ");d.append(summary);parent.append(d);
+      const d=document.createElement("details"),summary=document.createElement("summary");summary.textContent=String(key).replaceAll("_"," ");d.dataset.path=path.join(".");d.open=opened.has(d.dataset.path);d.append(summary);parent.append(d);
       if(raw.discriminator&&path[0]==="model"&&path[1]==="boundaries"){
         const electric=p.model.kind==="electrostatic_fv2d",choices=electric?["potential","normal_D"]:["vector_potential","normal_reluctivity_flux"];
         const select=document.createElement("select");select.setAttribute("aria-label",path.join(".")+".kind");options(select,choices.map(x=>[x,x]));select.value=value.kind;d.append(select);
@@ -234,8 +234,8 @@ async function draw(){if(!runId||!$("field").value)return;const generation=++act
 async function startRun(){if(!project)throw Error("No saved project");const checked=await api("/projects/"+project.project_id+"/validate","POST",edited());if(checked.status!=="OK"){$("validation").textContent=JSON.stringify(checked.issues,null,2);throw Error(checked.error);}if(dirty)await save();if(jobId)throw Error("A job is already active");let j=await api("/projects/"+project.project_id+"/runs","POST");jobId=j.job_id;$("cancel").disabled=false;$("run").disabled=true;
   const current=jobId;
   async function poll(){try{const v=await api("/jobs/"+current);status(v.status+(v.total?" "+v.completed+"/"+v.total:""));if(["QUEUED","RUNNING","CANCELLING"].includes(v.status)){setTimeout(poll,250);return;}
-      jobId=null;$("cancel").disabled=true;$("run").disabled=false;await refresh();if(v.run_id)await load(v.run_id);
-    }catch(e){jobId=null;$("run").disabled=false;$("cancel").disabled=true;status(e.message);}}
+      jobId=null;$("cancel").disabled=true;updateButtons();await refresh();if(v.run_id)await load(v.run_id);
+    }catch(e){jobId=null;updateButtons();$("cancel").disabled=true;status(e.message);}}
   await poll();}
 bind("new",newProject);bind("extraNew",async()=>{updateProject(await api("/additional-examples/"+$("extraGallery").value));await save();});bind("save",save);bind("duplicate",async()=>{const p=edited();p.project_id=crypto.randomUUID();p.revision=0;p.title+=" (copy)";updateProject(p);await save();});
 bind("validate",async()=>{const p=edited();const r=await api("/projects/"+p.project_id+"/validate","POST",p);$("validation").textContent=r.status==="OK"?JSON.stringify({realized:r.realized,budget:r.budget},null,2):JSON.stringify(r.issues,null,2);status(r.status==="OK"?"Project validated":r.error);});
@@ -244,7 +244,8 @@ bind("run",startRun);bind("cancel",async()=>{if(jobId)status((await api("/jobs/"
 bind("loadrun",()=>load($("runs").value));bind("compare",async()=>{compareId=$("comparison").value;await draw();});
 bind("probe",async()=>{if(!runId)throw Error("Run an experiment first");const q=new URLSearchParams({field:$("field").value,index:$("time").value,x_m:$("px").value,y_m:$("py").value});const v=await api("/runs/"+runId+"/probe?"+q);$("probeResult").textContent=JSON.stringify(v);if(times.length>1)paintHistory(await api("/runs/"+runId+"/history?"+q));});
 bind("force",async()=>{if(!runId)throw Error("Run a magnetic experiment first");const v=await api("/runs/"+runId+"/force","POST",{charge_C:Number($("forceCharge").value),velocity_m_s:JSON.parse($("forceVelocity").value),x_m:Number($("px").value),y_m:Number($("py").value)});$("forceResult").textContent=JSON.stringify(v);});
-function publication(){const d=$("plateDiagnostic").value;return {layout:$("plateLayout").value,annotation:$("annotation").value,diagnostic:d||null,probe_m:$("plateProbe").checked||d==="probe"?[Number($("px").value),Number($("py").value)]:null,contours:$("showContours").checked,arrows:$("arrowMode").value!=="off",geometry:$("showGeometry").checked};}
+function publication(){const d=$("plateLayout").value==="field-only"?"":$("plateDiagnostic").value;return {layout:$("plateLayout").value,annotation:$("annotation").value,diagnostic:d||null,probe_m:$("plateProbe").checked||d==="probe"?[Number($("px").value),Number($("py").value)]:null,contours:$("showContours").checked,arrows:$("arrowMode").value!=="off",geometry:$("showGeometry").checked};}
+$("plateLayout").addEventListener("change",()=>{$("plateDiagnostic").disabled=$("plateLayout").value==="field-only";});
 bind("export",async()=>{if(!runId)throw Error("No frozen result");
   if($("format").value==="mp4"){
     if(videoId)throw Error("A video export is already active");$("download").hidden=true;$("downloadMeta").hidden=true;const j=await api("/runs/"+runId+"/video","POST",{field:$("field").value,fps:Number($("videoFps").value),seconds:Number($("videoSeconds").value),pixels:JSON.parse($("pixels").value),publication:publication()});videoId=j.id;$("videoCancel").disabled=false;

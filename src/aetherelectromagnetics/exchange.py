@@ -64,7 +64,9 @@ def exchange(run,kind,field=None,index=None):
             for dep in [*m.get("coordinate_support",{}).values(),m.get("mask")]:
                 if dep and dep not in names:names.add(dep);todo.append(dep)
         if sum(a[n].size for n in names)>150000:raise ResourceLimit("native field packet budget; use full NPZ exchange")
-        payload={"unit":meta[field]["unit"],"field":field,"project":p.model_dump(mode="json"),
+        data=p.model_dump(mode="json")
+        payload={"metadata_version":run.manifest.get("metadata_version",2),"environment":run.manifest["environment"],"semantic_sha256":digest(canonical(data)),
+                 "unit":meta[field]["unit"],"field":field,"project":data,
                  "fields":{n:meta[n] for n in sorted(names)},"values":{n:_json_value(a[n]) for n in sorted(names)}}
     else:raise DomainError("unsupported exchange kind")
     packet=_packet(run,kind,payload);validate_exchange(packet)
@@ -103,13 +105,14 @@ def _validate_exchange(packet):
         if digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":p["environment"]}))!=packet["fingerprint"]:raise DomainError("experiment fingerprint mismatch")
     elif kind=="native_field":
         project=Project.model_validate(p["project"]);data=project.model_dump(mode="json")
-        if str(project.project_id)!=packet["project_id"] or data!=p["project"]:raise DomainError("field project identity")
+        if str(project.project_id)!=packet["project_id"] or data!=p["project"] or p["semantic_sha256"]!=digest(canonical(data)):raise DomainError("field project identity")
+        if digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":p["environment"]}))!=packet["fingerprint"]:raise DomainError("field source fingerprint mismatch")
         meta=p["fields"];spec=_schema(meta)
         if set(spec)!=set(p["values"]) or p["field"] not in spec or p["unit"]!=meta[p["field"]]["unit"]:raise DomainError("field packet inventory")
         if sum(math.prod(shape) for shape,_,_ in spec.values())>150000:raise ResourceLimit("native field packet budget")
         arrays={n:np.asarray(_decode(p["values"][n],shape,dt.kind),dtype=dt).reshape(shape) for n,(shape,dt,_) in spec.items()}
         for n,a in arrays.items():
-            if _field_metadata(n,a,data["model"],arrays)!=meta[n]:raise DomainError("native field metadata mismatch")
+            if _field_metadata(n,a,data["model"],arrays,p["metadata_version"])!=meta[n]:raise DomainError("native field metadata mismatch")
         _validate_array_values(arrays)
     return packet
 

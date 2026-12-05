@@ -81,7 +81,7 @@ def test_mask_and_metadata_rejection(tmp_path):
     p["model"]["grid"]["samples"]=[9,9]
     p["model"]["exclusion_m"]=.3
     r=solve(p,tmp_path);m=r.manifest
-    assert m["metadata_version"]==2
+    assert m["metadata_version"]==3
     assert m["fields"]["phi_V"]["mask"]=="valid"
     assert np.array_equal(np.isfinite(r.arrays["phi_V"]),r.arrays["valid"])
     q=read_json(r.path);q["fields"]["phi_V"]["unit"]="T";atomic_json(r.path,q)

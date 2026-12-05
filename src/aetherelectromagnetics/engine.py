@@ -92,12 +92,16 @@ def _waves(m,cancel,progress):
         result=yee1d(m.length_m,m.intervals,boundary=m.boundary,eps=ep,mu=mu,
                      sigma=sigma,E0=m.initial_E_V_m,current=_pulse(m.current,shape),**common)
         result.update(eps_F_m=ep,mu_H_m=mu,sigma_S_m=sigma)
+        result["realized_grid"]={"length_m":m.length_m,"intervals":m.intervals,"dx_m":m.length_m/m.intervals,"native_placement":"E nodes / H half cells","dt_s":result["dt_s"]}
         if m.mode and m.current is None:
             t=result["time_E_s"];x=result["x_E_m"];k=(2 if m.boundary=="periodic" else 1)*np.pi*m.mode/m.length_m
             w=dispersion_1d(k,m.length_m/m.intervals,result["dt_s"],ep[0],mu[0])
             probe=int(np.argmax(abs(result["E_y_V_m"][0])))
             a=result["E_y_V_m"][:,probe]
             ref=np.cos(k*x[probe]-w*t) if m.boundary=="periodic" else np.sin(k*x[probe])*np.cos(w*t)
+            cells_per_wavelength=(m.intervals/m.mode)*(1 if m.boundary=="periodic" else 2)
+            result["cells_per_wavelength"]=cells_per_wavelength
+            result["resolution_warning"]="Eigenmode: fewer than 20 cells per wavelength" if cells_per_wavelength<20 else "Eigenmode: at least 20 cells per wavelength"
             result.update(mode_probe_actual_V_m=a,mode_probe_reference_V_m=ref,mode_probe_x_m=float(x[probe]),
                           discrete_frequency_Hz=float(w/(2*np.pi)),continuum_frequency_Hz=float(k/(2*np.pi*np.sqrt(ep[0]*mu[0]))),
                           mode_probe_max_error_V_m=float(np.max(abs(a-ref))))
@@ -121,11 +125,15 @@ def _waves(m,cancel,progress):
     mux=sampled(x,y[:-1]+dy/2,"mu_r",MU0);muy=sampled(x[:-1]+dx/2,y,"mu_r",MU0)
     result=tmz2d(m.length_m,m.intervals,eps=eps,mu_x=mux,mu_y=muy,sigma=sigma,current=_pulse(m.current,(nx+1,ny+1)),**common)
     result["eps_F_m"]=eps;result["sigma_S_m"]=sigma;result["mu_x_H_m"]=mux;result["mu_y_H_m"]=muy
+    result["realized_grid"]={"length_m":list(m.length_m),"intervals":list(m.intervals),"spacing_m":[float(dx),float(dy)],"native_placement":"Ez nodes / Hx y-half / Hy x-half","dt_s":result["dt_s"],"boundary":"PEC"}
     if m.mode and m.current is None:
         t=result["time_E_s"];kx=np.pi*m.mode[0]/m.length_m[0];ky=np.pi*m.mode[1]/m.length_m[1]
         w=dispersion_tmz(kx,ky,dx,dy,result["dt_s"],eps.flat[0],mux.flat[0])
         i,j=np.unravel_index(np.argmax(abs(result["E_z_V_m"][0])),(nx+1,ny+1))
         a=result["E_z_V_m"][:,i,j];ref=np.sin(kx*x[i])*np.sin(ky*y[j])*np.cos(w*t)
+        cells_per_wavelength=min(2*nx/m.mode[0],2*ny/m.mode[1])
+        result["cells_per_wavelength"]=cells_per_wavelength
+        result["resolution_warning"]="Eigenmode: fewer than 20 cells per shortest axial wavelength" if cells_per_wavelength<20 else "Eigenmode: at least 20 cells per shortest axial wavelength"
         result.update(mode_probe_actual_V_m=a,mode_probe_reference_V_m=ref,mode_probe_x_m=float(x[i]),mode_probe_y_m=float(y[j]),
                       discrete_frequency_Hz=float(w/(2*np.pi)),continuum_frequency_Hz=float(np.hypot(kx,ky)/(2*np.pi*np.sqrt(eps.flat[0]*mux.flat[0]))),
                       mode_probe_max_error_V_m=float(np.max(abs(a-ref))))
@@ -195,7 +203,7 @@ def _compute(project,cancel=None,progress=None):
     for k in tuple(a):
         if k not in ("basis","Ehat","Hhat","average_S_W_m2") and isinstance(a[k],np.ndarray) and a[k].shape[0]==len(pts):
             a[k]=a[k].reshape((nx,ny)+a[k].shape[1:])
-    a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice")
+    a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice",realized_grid={"x_bounds_m":list(g.x_m),"y_bounds_m":list(g.y_m),"z_m":g.z_m,"samples":[nx,ny]})
     if m.kind=="ideal_plates":a.update(parallel_plates(m.voltage_V,m.separation_m,m.area_m2,EPS0*m.eps_r));a["boundary_model"]="ideal uniform gap, no fringing; outside gap masked"
     if m.kind=="plane_wave":
         a["time_s"]=m.time_s

@@ -41,6 +41,8 @@ class RunRecord(Record):
     requested_model:dict[str,Any]
     provenance:dict[str,Any]
     diagnostics:dict[str,Any]
+class RunRecordV3(RunRecord):
+    metadata_version:Literal[3]
 class ExchangeBase(Record):
     schema:Literal["aether-em-exchange-v1"]
     run_id:UUID
@@ -85,6 +87,9 @@ class ExperimentPayload(Record):
     semantic_sha256:Hash
     environment:dict[str,str]
 class NativePayload(Record):
+    metadata_version:Literal[2,3]
+    environment:dict[str,str]
+    semantic_sha256:Hash
     unit:str
     field:str
     project:Project
@@ -111,14 +116,14 @@ class NativePacket(ExchangeBase):
 ExchangeRecord=TypeAdapter(Annotated[CapacitancePacket|HeatPacket|ProbePacket|ScholarPacket|ExperimentPacket|NativePacket,Field(discriminator="kind")])
 
 def validate_run_record(data):
-    try:return RunRecord.model_validate(data)
+    try:return (RunRecordV3 if data.get("metadata_version")==3 else RunRecord).model_validate(data)
     except ValidationError as e:raise DomainError("invalid run v2 structural contract") from e
 
 def validate_exchange_record(data):
     try:return ExchangeRecord.validate_python(data)
     except ValidationError as e:raise DomainError("invalid exchange envelope") from e
 
-SCHEMAS={"project-v1":Project,"run-v2":RunRecord,"field-v2":FieldRecord,"exchange-v1":ExchangeRecord}
+SCHEMAS={"project-v1":Project,"run-v2":RunRecord,"field-v2":FieldRecord,"run-v3":RunRecordV3,"field-v3":FieldRecord,"exchange-v1":ExchangeRecord}
 def schema(name):
     if name not in SCHEMAS:raise DomainError("unknown schema")
     return {"$schema":"https://json-schema.org/draft/2020-12/schema",**(SCHEMAS[name].json_schema() if name=="exchange-v1" else SCHEMAS[name].model_json_schema())}

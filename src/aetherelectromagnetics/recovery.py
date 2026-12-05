@@ -82,7 +82,7 @@ def migrate_run(source,workspace):
         env=manifest.get("environment")
         if not isinstance(env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in env.items()):
             raise DomainError("historical numerical environment unavailable; migration refused")
-        manifest.update(schema_version=1,metadata_version=2,run_id=rid,
+        manifest.update(schema_version=1,metadata_version=3,run_id=rid,
             created_utc=datetime.now(timezone.utc).isoformat(),
             semantic_input_sha256=digest(canonical(data)),requested_model=data["model"],provenance=data["provenance"],
             fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":env})),

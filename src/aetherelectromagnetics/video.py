@@ -8,13 +8,18 @@ from .views import view_spec
 from .publication import Publication
 from .validation import DomainError,ResourceLimit
 
+def validate_timeline(fps,seconds,pixels):
+    if type(fps) is not int or not 1<=fps<=60 or type(seconds) not in (int,float) or not np.isfinite(seconds) or not 0<seconds<=30:raise DomainError("timeline budget")
+    count=round(fps*seconds)
+    if not 1<=count<=1800:raise ResourceLimit("frame count")
+    if len(pixels)!=2 or any(type(n) is not int or n%2 or not 320<=n<=4096 for n in pixels):raise DomainError("video requires even bounded pixel dimensions")
+    if count*pixels[0]*pixels[1]*4>4*1024**3:raise ResourceLimit("conservative 4 GiB uncompressed frame budget")
+    return count
+
 def frames(run,out,fps=30,seconds=6,field=None,pixels=(1280,720),cancel=None,publication=None):
     run=run if isinstance(run,Run) else load_run(run);out=Path(out)
     if out.exists():raise DomainError("frames directory exists")
-    if not isinstance(fps,int) or not 1<=fps<=60 or not isinstance(seconds,(int,float)) or not 0<seconds<=30:
-        raise DomainError("timeline budget")
-    count=round(fps*seconds)
-    if not 1<=count<=1800:raise ResourceLimit("frame count")
+    count=validate_timeline(fps,seconds,pixels)
     field=field or _field(run);spec=view_spec(run,field);options=Publication.model_validate(publication or {})
     if run.status!="OK" or spec["time_axis"] is None:raise DomainError("animation requires successful actual time-series field")
     times=run.arrays[spec["time_axis"]]
@@ -22,7 +27,7 @@ def frames(run,out,fps=30,seconds=6,field=None,pixels=(1280,720),cancel=None,pub
     if len(pixels)!=2 or any(type(n) is not int or n%2 or not 320<=n<=4096 for n in pixels):raise DomainError("video requires even bounded pixel dimensions")
     scale=scale_for(run,field);out.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(dir=out.parent,prefix=".frames-"))
-    records=[];rendered={}
+    records=[];rendered={};output_bytes=0
     try:
         for i in range(count):
             if cancel and cancel():raise DomainError("frame generation cancelled")
@@ -34,6 +39,8 @@ def frames(run,out,fps=30,seconds=6,field=None,pixels=(1280,720),cancel=None,pub
             else:
                 shutil.copyfile(rendered[native],target)
                 shutil.copyfile(rendered[native].with_suffix(".png.json"),target.with_suffix(".png.json"))
+            output_bytes+=target.stat().st_size+target.with_suffix(".png.json").stat().st_size
+            if output_bytes>4*1024**3:raise ResourceLimit("frame disk budget")
             records.append({"file":name,"sha256":file_hash(target),"native_index":native,
                             "physical_time_s":float(times[native]),"presentation_time_s":i/fps,"figure_manifest_sha256":file_hash(target.with_suffix(".png.json"))})
         manifest={"schema_version":1,"run_id":run.run_id,"run_sha256":file_hash(run.path),"fps":fps,
@@ -56,7 +63,7 @@ def video(manifest_path,out,cancel=None):
     for i,rec in enumerate(records):
         name=f"frame_{i:06d}.png"
         frame=path.parent/name
-        if frame.is_symlink() or rec["file"]!=name or file_hash(frame)!=rec["sha256"]:raise DomainError("frame hash/order")
+        if frame.is_symlink() or frame.stat().st_size>128*1024**2 or rec["file"]!=name or file_hash(frame)!=rec["sha256"]:raise DomainError("frame hash/order")
         if rec.get("presentation_time_s")!=i/fps or not isinstance(rec.get("native_index"),int) or rec["native_index"]<0 or not np.isfinite(rec.get("physical_time_s",float("nan"))):raise DomainError("frame timeline")
         if i and (rec["native_index"]<records[i-1]["native_index"] or rec["physical_time_s"]<records[i-1]["physical_time_s"]):raise DomainError("nonmonotone observed timeline")
         if "figure_manifest_sha256" in rec:

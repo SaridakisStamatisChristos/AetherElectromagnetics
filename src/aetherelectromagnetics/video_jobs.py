@@ -3,7 +3,7 @@ from pathlib import Path
 import multiprocessing as mp
 import threading,queue,time,uuid,os,shutil
 from .validation import DomainError,ResourceLimit
-from .video import frames,video
+from .video import frames,video,validate_timeline
 from .views import view_spec
 from .publication import Publication
 
@@ -26,6 +26,8 @@ class VideoJobs:
     def start(self,run,field,directory,fps=30,seconds=6,pixels=(1280,720),publication=None):
         if run.status!="OK" or view_spec(run,field)["time_axis"] is None:
             raise DomainError("video requires frozen wave field")
+        validate_timeline(fps,seconds,pixels)
+        settings=Publication.model_validate(publication or {}).model_dump(mode="json")
         directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
         if directory.is_symlink():raise DomainError("unsafe figure directory")
         with self.lock:
@@ -34,7 +36,7 @@ class VideoJobs:
                 for k in list(self.jobs)[:16]:self.jobs.pop(k)
             eid=str(uuid.uuid4());stage=directory/(".video-"+eid);stage.mkdir()
             event=self.ctx.Event();messages=self.ctx.Queue(maxsize=4)
-            proc=self.ctx.Process(target=_worker,args=(str(run.path),str(stage),field,fps,seconds,pixels,Publication.model_validate(publication or {}).model_dump(mode="json"),event,messages),daemon=True)
+            proc=self.ctx.Process(target=_worker,args=(str(run.path),str(stage),field,fps,seconds,pixels,settings,event,messages),daemon=True)
             j={"id":eid,"project_id":run.manifest["project_id"],"status":"RENDERING","directory":directory,
                "stage":stage,"event":event,"messages":messages,"process":proc,"cancel_at":None}
             self.jobs[eid]=j

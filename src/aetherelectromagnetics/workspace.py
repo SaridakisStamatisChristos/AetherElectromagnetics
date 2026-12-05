@@ -169,7 +169,7 @@ def _validate_array_values(arrays):
         if v.dtype.kind not in "iu" or v.ndim!=1 or not len(v) or v[0]!=0 or np.any(np.diff(v)<0) or v[-1]!=len(arrays.get("fieldline_vertices_m",[])):
             raise DomainError("invalid field-line offsets")
 
-def _field_metadata(name,array,model,arrays):
+def _field_metadata(name,array,model,arrays,metadata_version=3):
     meta=_meta(name,array,model)
     axes=meta["axes"];offsets=meta["native_offsets"]
     support={}
@@ -197,7 +197,19 @@ def _field_metadata(name,array,model,arrays):
     if "far_distance" in axes:support["far_distance"]="loop_far_distance_m"
     # Coordinate arrays are independent values; reference native placement for
     # dependent fields only. Static face coordinates derive from cell centers.
+    if metadata_version>=3:
+        # Coordinate arrays are independent axes, not samples on a different native grid.
+        if name.startswith(("x_","y_")) and name.endswith("_m"):
+            axis=name[0];support.pop(axis,None)
+            if name in ("x_H_m","x_Hy_m","y_Hx_m"):offsets[axis]="half cell"
+            elif name.endswith("_internal_face_m"):offsets[axis]="internal face"
+            elif name.endswith("_face_m"):offsets[axis]="face"
+        if name=="time_H_s":offsets["time"]="-1/2 step"
+        if name=="time_E_s":offsets["time"]="integer"
     support={k:v for k,v in support.items() if v in arrays and v!=name}
+    if metadata_version>=3:
+        for axis,coordinate in support.items():
+            if arrays[coordinate].ndim!=1 or len(arrays[coordinate])!=array.shape[axes.index(axis)]:raise DomainError("coordinate support length mismatch for "+name)
     return {**meta,"coordinate_support":support,"mask":_mask_name(name,arrays),
             "compression":"npz_deflate","mask_policy":"NaN only where explicit validity mask is false"}
 
@@ -236,7 +248,7 @@ def publish(project,workspace,result,status="OK",elapsed=0.):
         atomic_json(stage/"input.json",data)
         inventory={"input.json":file_hash(stage/"input.json")}
         if arrays:inventory["fields.npz"]=file_hash(stage/"fields.npz")
-        manifest={"schema_version":1,"metadata_version":2,"run_id":run_id,"project_id":str(p.project_id),"revision":p.revision,
+        manifest={"schema_version":1,"metadata_version":3,"run_id":run_id,"project_id":str(p.project_id),"revision":p.revision,
                   "status":status,"created_utc":datetime.now(timezone.utc).isoformat(),"elapsed_s":elapsed,
                   "fingerprint":fingerprint,"constant_set":CONSTANT_SET,"backend":"reference-v0.1","environment":environment,
                   "artifacts":inventory,"fields":{k:_field_metadata(k,v,data["model"],arrays) for k,v in arrays.items()},
@@ -265,9 +277,9 @@ def _load_run(path,expected_id=None):
     required={"schema_version","run_id","project_id","revision","status","fingerprint","artifacts","fields","diagnostics"}
     if not required<=manifest.keys() or manifest["schema_version"]!=1:raise DomainError("invalid run schema")
     meta_version=manifest.get("metadata_version",1)
-    if type(meta_version) is not int or meta_version not in (1,2):raise DomainError("unsupported metadata version")
+    if type(meta_version) is not int or meta_version not in (1,2,3):raise DomainError("unsupported metadata version")
     if not all(isinstance(manifest[k],dict) for k in ("artifacts","fields","diagnostics")):raise DomainError("invalid manifest maps")
-    if meta_version==2:
+    if meta_version in (2,3):
         validate_run_record(manifest)
         extra={"environment","constant_set","backend","elapsed_s","created_utc","semantic_input_sha256","requested_model","provenance"}
         if not extra<=manifest.keys() or not isinstance(manifest["environment"],dict):raise DomainError("incomplete v2 metadata")
@@ -287,9 +299,9 @@ def _load_run(path,expected_id=None):
         if file_hash(p)!=checksum:raise DomainError("artifact hash mismatch")
     project=load_project(path.parent/"input.json")
     if str(project.project_id)!=manifest["project_id"] or project.revision!=manifest["revision"]:raise DomainError("input identity mismatch")
-    data=project.model_dump(mode="json") if meta_version==2 else read_json(path.parent/"input.json")
+    data=project.model_dump(mode="json") if meta_version in (2,3) else read_json(path.parent/"input.json")
     expected=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":manifest.get("environment")}))
-    if meta_version==2:
+    if meta_version in (2,3):
         if manifest.get("semantic_input_sha256")!=digest(canonical(data)) or manifest["requested_model"]!=data["model"] or manifest["provenance"]!=data["provenance"]:raise DomainError("semantic input mismatch")
     if manifest.get("constant_set")!=CONSTANT_SET or expected!=manifest["fingerprint"]:raise DomainError("run fingerprint mismatch")
     arrays={}
@@ -315,9 +327,9 @@ def _load_run(path,expected_id=None):
                 a=archive_data[k]
                 a.flags.writeable=False;arrays[k]=a
         for k,a in arrays.items():
-            expected_meta=_field_metadata(k,a,data["model"],arrays) if meta_version==2 else _meta(k,a,data["model"])
+            expected_meta=_field_metadata(k,a,data["model"],arrays,meta_version) if meta_version in (2,3) else _meta(k,a,data["model"])
             if meta_version==1 and k in ("mu_H_m","mu_x_H_m","mu_y_H_m"):expected_meta["native_offsets"]={}
             if expected_meta!=manifest["fields"][k]:raise DomainError("field metadata mismatch")
-        if meta_version==2:_validate_array_values(arrays)
+        if meta_version in (2,3):_validate_array_values(arrays)
     elif manifest["fields"]:raise DomainError("missing array artifact")
     return Run(path,manifest,arrays)
