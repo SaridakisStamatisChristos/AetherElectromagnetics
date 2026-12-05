@@ -1,5 +1,6 @@
 """Reference SI Yee time stepping; native electric integer and magnetic half times."""
 import numpy as np
+from time import perf_counter
 from .constants import EPS0,MU0
 from .validation import DomainError,ResourceLimit,finite,scalar,integer,native,check_output
 
@@ -48,7 +49,9 @@ def dispersion_tmz(kx,ky,dx,dy,dt,eps=EPS0,mu=MU0):
 
 def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, mu=MU0,
           sigma=0., dt=None, safety=.95, E0=0., Hminus=None, current=None, mode=None,
-          cancel=None, progress=None,save_indices=None):
+          cancel=None, progress=None,save_indices=None,profile=None):
+    clock=perf_counter if profile is not None else lambda:0.
+    start=clock();diag_s=step_s=output_s=0.
     if boundary not in ("periodic","pec"): raise DomainError("boundary must be periodic or pec")
     (n,),steps,schedule,(dx,),safety=_settings([length_m],[intervals],steps,stride,eps,mu,dt,sigma,safety,1,save_indices)
     es=(n if boundary=="periodic" else n+1,); hs=(n,)
@@ -78,37 +81,49 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
     if boundary=="pec" and np.any(e[[0,-1]]!=0): raise DomainError("PEC initial E endpoints must be zero")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
     est=[]; hst=[]; times=[]; energies=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
-    status="OK"
+    status="OK";setup_s=clock()-start
     for j in range(steps+1):
+        start=clock()
         hp=hm-dt/m*grad(e)
+        step_s+=clock()-start;start=clock()
         energy=.5*dx*(np.sum(ep*e*e)+np.sum(m*hm*hp))
         check_output(e,hm,hp,np.asarray(energy))
         energies.append(float(energy))
+        diag_s+=clock()-start;start=clock()
         if j in schedule:
             est.append(e.copy()); hst.append(hm.copy()); times.append(j*dt)
+        output_s+=clock()-start
         if j==steps: break
         if cancel is not None and cancel():
             status="CANCELLED"; break
+        start=clock()
         J=_source_array(current,(j+.5)*dt,es)
         if boundary=="pec" and np.any(J[[0,-1]]!=0): raise DomainError("PEC endpoint source")
         new=a*e+b*(curl(hp)-J)
         if boundary=="pec":new[[0,-1]]=0
+        step_s+=clock()-start;start=clock()
         mid=(e+new)/2
         work.append(work[-1]-float(dt*dx*np.sum(J*mid)))
         incremental=dt*sig*mid*mid;loss_map+=incremental
         loss.append(loss[-1]+float(dx*np.sum(incremental)))
+        diag_s+=clock()-start
         e,hm=new,hp
         if progress is not None: progress(j+1,steps)
+    start=clock()
     en=np.asarray(energies); work=np.asarray(work[:len(en)]); loss=np.asarray(loss[:len(en)])
-    return {"status":status,"E_y_V_m":np.asarray(est),"H_z_A_m":np.asarray(hst),
+    result={"status":status,"E_y_V_m":np.asarray(est),"H_z_A_m":np.asarray(hst),
             "x_E_m":x,"x_H_m":xh,"time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m2":en,"source_work_J_m2":work,
             "joule_J_m2":loss,"boundary_energy_flux_J_m2":np.zeros_like(en),"joule_density_J_m3":loss_map,"closure_J_m2":en-en[0]-work+loss,"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":boundary,"energy_model":"modified staggered energy per transverse area"}
+    if profile is not None:profile.update(setup_s=setup_s,step_s=step_s,diagnostics_s=diag_s,output_s=output_s+clock()-start)
+    return result
 
 def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
           sigma=0., dt=None,safety=.95,E0=0.,Hxminus=None,Hyminus=None,current=None,
-          mode=None,cancel=None,progress=None,save_indices=None):
+          mode=None,cancel=None,progress=None,save_indices=None,profile=None):
+    clock=perf_counter if profile is not None else lambda:0.
+    start=clock();diag_s=step_s=output_s=0.
     (nx,ny),steps,schedule,(dx,dy),safety=_settings(length_m,intervals,steps,stride,eps,mu_x,dt,sigma,safety,2,save_indices)
     es=(nx+1,ny+1); xs=(nx+1,ny); ys=(nx,ny+1)
     ep=native(eps,es,"eps",positive=True); mx=native(mu_x,xs,"mu_x",positive=True)
@@ -133,33 +148,42 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     if np.max(abs(initial_div))>1e-10*scale:raise DomainError("initial B violates native discrete divergence")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
     est=[]; xst=[]; yst=[]; times=[]; energies=[]; divergences=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
-    status="OK"
+    status="OK";setup_s=clock()-start
     for j in range(steps+1):
+        start=clock()
         px=hx-dt/mx*gy(e); py=hy+dt/my*gx(e)
         energy=.5*dx*dy*(np.sum(ep*e*e)+np.sum(mx*hx*px)+np.sum(my*hy*py))
         div=gx(mx*hx)+gy(my*hy)
         check_output(e,hx,hy,px,py,div,np.asarray(energy))
         energies.append(float(energy)); divergences.append(float(np.max(abs(div))))
+        diag_s+=clock()-start;start=clock()
         if j in schedule:
             est.append(e.copy());xst.append(hx.copy());yst.append(hy.copy());times.append(j*dt)
+        output_s+=clock()-start
         if j==steps:break
         if cancel is not None and cancel():status="CANCELLED";break
+        start=clock()
         J=_source_array(current,(j+.5)*dt,es)
         if np.any(J[[0,-1],:]!=0) or np.any(J[:,[0,-1]]!=0):raise DomainError("PEC boundary source")
         new=np.zeros_like(e)
         sl=(slice(1,-1),slice(1,-1))
         new[sl]=a[sl]*e[sl]+b[sl]*(gx(py)[:,1:-1]-gy(px)[1:-1,:]-J[sl])
+        step_s+=clock()-start;start=clock()
         mid=(e+new)/2
         work.append(work[-1]-float(dt*dx*dy*np.sum(J*mid)))
         incremental=dt*sig*mid*mid;loss_map+=incremental
         loss.append(loss[-1]+float(dx*dy*np.sum(incremental)))
+        diag_s+=clock()-start
         e,hx,hy=new,px,py
         if progress is not None:progress(j+1,steps)
+    start=clock()
     en=np.asarray(energies);work=np.asarray(work[:len(en)]);loss=np.asarray(loss[:len(en)])
-    return {"status":status,"E_z_V_m":np.asarray(est),"H_x_A_m":np.asarray(xst),"H_y_A_m":np.asarray(yst),
+    result={"status":status,"E_z_V_m":np.asarray(est),"H_x_A_m":np.asarray(xst),"H_y_A_m":np.asarray(yst),
             "x_E_m":x,"y_E_m":y,"x_Hy_m":x[:-1]+dx/2,"y_Hx_m":y[:-1]+dy/2,
             "time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m":en,
             "source_work_J_m":work,"joule_J_m":loss,"boundary_energy_flux_J_m":np.zeros_like(en),"joule_density_J_m3":loss_map,"closure_J_m":en-en[0]-work+loss,
             "max_div_B_T_m":np.asarray(divergences),"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":"pec","energy_model":"modified staggered energy per invariant z length"}
+    if profile is not None:profile.update(setup_s=setup_s,step_s=step_s,diagnostics_s=diag_s,output_s=output_s+clock()-start)
+    return result

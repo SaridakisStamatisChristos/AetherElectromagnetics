@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse,JSONResponse,HTMLResponse,Response
 from pydantic import ValidationError
 from .models import Project,Timeline
 from .workspace import load_project,save_project,load_run
-from .sdk import validate,capabilities,sweep
+from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study
 from .gallery import list_examples,example,additional_examples,additional_example
 from .worker import Jobs
 from .video_jobs import VideoJobs
@@ -189,6 +189,12 @@ def create_app(workspace=".",port=8772):
     @app.post("/api/v1/projects/{pid}/sweep")
     def sweep_project(pid,data:dict):
         return sweep(get_project(pid),data["parameter"],data["values"],min(data.get("budget",8),8),folder(pid))
+    @app.post("/api/v1/projects/{pid}/study")
+    def study(pid,data:dict):
+        p=get_project(pid)
+        if data.get("kind")=="boundary":return boundary_sensitivity(p,data.get("point_m"),tuple(data.get("factors",[1,2,3])),folder(pid))
+        if data.get("kind")=="refinement":return {"cases":refinement_study(p,workspace=folder(pid)),"method":"manufactured three-grid continuum error"}
+        raise HTTPException(422,"unknown study")
     @app.post("/api/v1/runs/{rid}/exports")
     def make_export(rid,data:dict):
         r=find_run(rid);fmt=data.get("format")

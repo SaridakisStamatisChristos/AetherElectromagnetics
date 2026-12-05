@@ -14,5 +14,5 @@ from .diagnostics import flux_convergence, fieldline_bundle, pair_energy, fv_cir
 
 from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema
 
-from .sdk import refinement_study
+from .sdk import refinement_study,boundary_sensitivity
 from .views import available_views,preview_field,compare_fields,probe_history

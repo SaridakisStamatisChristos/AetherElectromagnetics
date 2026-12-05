@@ -97,3 +97,35 @@ def refinement_study(project,grids=((16,16),(32,32),(64,64)),workspace="workspac
         if a["status"]==b["status"]=="OK" and a["relative_l2"]>0 and b["relative_l2"]>0 and a["max_spacing_m"]>b["max_spacing_m"]:
             b["observed_order"]=float(np.log(a["relative_l2"]/b["relative_l2"])/np.log(a["max_spacing_m"]/b["max_spacing_m"]))
     return rows
+
+def boundary_sensitivity(project,point_m,factors=(1,2,3),workspace="workspace"):
+    """Enlarge a homogeneous constant-A finite magnetic box at fixed mesh spacing.
+
+    The current rectangles remain at the same physical coordinates and density.
+    Only finite boundary distance changes; this is not an open-domain oracle.
+    """
+    from .figure import probe
+    p=Project.model_validate(project);m=p.model
+    if m.kind!="magnetostatic_az2d" or m.regions or not m.sources or any(s.kind!="rectangle" for s in m.sources):
+        raise DomainError("boundary study requires homogeneous magnetic box with fixed rectangular currents")
+    values=[b.value_T_m for b in m.boundaries.values() if b.kind=="vector_potential"]
+    if len(values)!=4 or len(set(values))!=1:raise DomainError("constant vector potential on all boundaries required")
+    if len(factors)<2 or len(factors)>4 or tuple(factors)!=tuple(sorted(set(factors))) or factors[0]!=1 or any(type(x) is not int or not 1<=x<=5 for x in factors):
+        raise DomainError("boundary factors must be increasing integers beginning at one, maximum five")
+    point=np.asarray(point_m,dtype=float);origin=np.array(m.domain.origin_m);length=np.array(m.domain.length_m);cells=np.array(m.domain.cells);spacing=length/cells
+    if point.shape!=(2,) or not np.isfinite(point).all() or np.any(point<origin+spacing/2) or np.any(point>origin+length-spacing/2):
+        raise DomainError("probe must lie on baseline native support")
+    rows=[];baseline=None
+    for factor in factors:
+        extra=cells*(factor-1)//2;data=p.model_dump(mode="json");dom=data["model"]["domain"]
+        dom["origin_m"]=(origin-extra*spacing).tolist();dom["length_m"]=(length*factor).tolist();dom["cells"]=(cells*factor).tolist()
+        try:
+            run=solve(Project.model_validate(data),workspace)
+            row={"factor":factor,"status":run.status,"run_id":run.run_id}
+            if run.status=="OK":
+                bx=probe(run,"B_x_T",0,*point);by=probe(run,"B_y_T",0,*point);v=np.array([bx["value"],by["value"]])
+                if baseline is None:baseline=v.copy()
+                row.update(B_T=v.tolist(),native_m=bx["native_m"],delta_from_baseline_T=float(np.linalg.norm(v-baseline)),energy_J_m=run.manifest["diagnostics"]["energy_J_m"],ampere=run.manifest["diagnostics"]["ampere_native"])
+            rows.append(row)
+        except (ValidationError,DomainError) as e:rows.append({"factor":factor,"status":"DOMAIN_ERROR","error":str(e)})
+    return {"method":"fixed spacing and current; increasingly distant constant-A boundary; approximate center B","point_m":point.tolist(),"cases":rows}

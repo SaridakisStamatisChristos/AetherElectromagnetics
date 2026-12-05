@@ -2,11 +2,11 @@
 import argparse,json,sys
 from pathlib import Path
 from pydantic import ValidationError
-from .sdk import load_project,load_run,validate,solve,capabilities,sweep
+from .sdk import load_project,load_run,validate,solve,capabilities,sweep,boundary_sensitivity,refinement_study
 from .workspace import save_project
 from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema
 from .exchange import exchange,save_exchange,load_exchange
-from .gallery import list_examples,example
+from .gallery import list_examples,example,additional_examples,additional_example
 from .figure import make_figure,PRESETS
 from .export import export
 from .video import frames,video
@@ -25,6 +25,7 @@ def parser():
     q=s.add_parser("export");q.add_argument("run");q.add_argument("--format",choices=["npz","json","csv"],required=True);q.add_argument("--out",required=True)
     q=s.add_parser("plot");q.add_argument("run");q.add_argument("--preset",choices=PRESETS,default=PRESETS[0]);q.add_argument("--out",required=True);q.add_argument("--field");q.add_argument("--index",type=int,default=0)
     q=s.add_parser("sweep");q.add_argument("project");q.add_argument("--parameter",required=True);q.add_argument("--values",required=True);q.add_argument("--budget",type=int,default=16)
+    q=s.add_parser("study");q.add_argument("project");q.add_argument("--kind",choices=["refinement","boundary"],required=True);q.add_argument("--point",default="[0.65,0.5]")
     q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int);q.add_argument("--seconds",type=float);q.add_argument("--field")
     q=s.add_parser("video");q.add_argument("manifest");q.add_argument("--out",required=True)
     q=s.add_parser("backup");q.add_argument("project");q.add_argument("--out")
@@ -43,7 +44,7 @@ def main(argv=None):
         if c=="doctor":result=capabilities(a.workspace)
         elif c=="examples":result=list_examples()
         elif c=="new":
-            path=Path(a.directory)/"project.json";p=save_project(example(a.template),path);result={"path":str(path),"project_id":str(p.project_id)}
+            path=Path(a.directory)/"project.json";p=save_project((additional_example(a.template) if a.template in additional_examples() else example(a.template)),path);result={"path":str(path),"project_id":str(p.project_id)}
         elif c=="validate":
             result=validate(load_project(a.project));code=0 if result["status"]=="OK" else 5 if result["status"]=="RESOURCE_LIMIT" else 2
         elif c=="solve":
@@ -53,6 +54,9 @@ def main(argv=None):
         elif c=="export":result={"path":str(export(a.run,a.format,a.out))}
         elif c=="plot":result={"path":str(make_figure(a.run,a.preset,a.out,index=a.index,field=a.field))}
         elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
+        elif c=="study":
+            p=load_project(a.project);workspace=Path(a.project).parent
+            result={"cases":refinement_study(p,workspace=workspace)} if a.kind=="refinement" else boundary_sensitivity(p,json.loads(a.point),workspace=workspace)
         elif c=="frames":
             run=load_run(a.run);timeline=load_project(run.path.parent/"input.json").timeline
             result={"manifest":str(frames(run,a.out,a.fps if a.fps is not None else timeline.fps,a.seconds if a.seconds is not None else timeline.seconds,field=a.field))}

@@ -1,6 +1,14 @@
+<p align="center"><img src="docs/graphics/hero.svg" alt="AetherElectromagnetics — local scientific field laboratory" width="100%"></p>
+
+<p align="center"><a href="LICENSE">Apache-2.0</a> · Python 3.11 / 3.12 · NumPy / SciPy · Windows / Ubuntu targets · Local-first</p>
+
 # AetherElectromagnetics
 
-**Local scientific field laboratory · CPU-first · SI units**
+A reproducible electromagnetics workstation for scientific education and bounded research, from point charges and magnetic currents to conservative static solves and native staggered Maxwell waves.
+
+![Three analytical reference plots](docs/graphics/reference-atlas.svg)
+
+*Illustrative and analytic reference diagrams; actual simulation outputs are generated from immutable run data.*
 
 > Development candidate, not qualified v1.0. The native release gates remain authoritative.
 
@@ -18,6 +26,17 @@ flowchart LR
   D --> G[Figures / data / MP4]
 ```
 
+## Workstation capabilities
+
+| Laboratory | Explore | Inspect and export |
+|---|---|---|
+| Electrostatic | Signed charges, dipoles, ideal plates, aligned materials and electrodes | Potential, D/E, masks, field lines, flux, capacitance, energy |
+| Magnetostatic | Wire, uniform B, closed loops, scalar A_z | B/H, signed current balance, axis and far-field comparisons, finite-boundary sensitivity |
+| Maxwell | Plane/standing waves, signed interfaces, 1D periodic/PEC, rectangular TMz | Native E/H, CFL, discrete energy, source work, Joule loss, divergence |
+| Publishing | 14 canonical editable experiments plus two additional analytic models | Shared-scale comparisons, sweeps, four SVG/PNG presets, data with provenance, observed-state MP4 |
+
+[Scientific experiment guide](docs/Scientific-workflows.md) · [Editable videos](docs/Video-demonstrations.md) · [Graphic provenance](docs/graphics/README.md)
+
 ## Quick start
 
 Python 3.11 or 3.12. Install in a local virtual environment:
@@ -34,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install.ps1
 .\.venv\Scripts\aetherem.exe serve --workspace workspace
 ```
 
-Open http://127.0.0.1:8772. Choose one of 14 editable experiments, save, run, probe, compare and export. The browser does not need external assets. Install FFmpeg and ffprobe separately for MP4. No mandatory GPU or account.
+Open http://127.0.0.1:8772. Choose one of 14 canonical editable experiments or an additional analytic model, save, run, probe, compare and export. The browser does not need external assets. Install FFmpeg and ffprobe separately for MP4. No mandatory GPU or account.
 
 ```bash
 aetherem doctor --json
@@ -70,8 +89,19 @@ NPZ, CSV and JSON exports use a hash-bearing companion manifest; the reader chec
 
 2D scalar fields are invariant along z; capacitance and energy are per unit length unless explicitly stated. Analytic 3D slices are not 2D charge models. Yee E and H preserve their native staggered space/time coordinates; plotted comparisons use the recorded physical time, not invented frames. PEC boundaries reflect and do not represent open-space radiation. Singular values are masked. Passive linear isotropic materials only in the initial scope. Educational and research use, not production electromagnetic certification.
 
+## Scientific studies and publishing
+
+```bash
+aetherem new magnetic --template current-box
+aetherem study magnetic/project.json --kind boundary --point '[0.65,0.5]'
+aetherem new convergence --template poisson-manufactured
+aetherem study convergence/project.json --kind refinement
+```
+
+These studies create immutable child runs. The boundary study holds source geometry, density and grid spacing constant; only the finite box changes. The refinement study reports measured continuum error. In the studio choose a field, switch diagnostic charts, set a physical probe, compare runs, and download the figure or data **with its separate provenance manifest**. MP4 fps and duration are presentation settings independent of the Yee timestep.
+
 ## Evidence and roadmap
 
-[Master handoff A–L](docs/Master-Implementation-Handoff.md) · [Acceptance ledger](evidence/requirements.md) · [R7 closure evidence](evidence/r7-results.md) · [License](LICENSE) · [Notices](NOTICE)
+[Master handoff A–L](docs/Master-Implementation-Handoff.md) · [Acceptance ledger](evidence/requirements.md) · [R7 closure evidence](evidence/r7-results.md) · [License](LICENSE) · [Notices](NOTICE) · [Dependency license review](docs/Third-party-licenses.md) · [Functional closure ledger](evidence/r7-functional-closure.md)
 
 Scoped numerical and workstation CI is distinct from native final qualification. Advanced campaigns G–L remain preserved, not represented as implemented. No release claim without final observed evidence.

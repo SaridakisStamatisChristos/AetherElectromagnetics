@@ -1,6 +1,7 @@
 """CPU publication compiler reading only frozen native data."""
 from pathlib import Path
 import math
+from time import perf_counter
 import numpy as np
 from .workspace import Run,load_run,load_project,atomic_json,file_hash
 from .validation import DomainError
@@ -10,7 +11,8 @@ THEMES=("scientific_light","scientific_dark","textbook_monochrome","presentation
 
 from .views import as_run as _run,default_field as _field,field_slice,probe,scale_for,view_spec,geometry
 
-def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_light",pixels=(1280,720),transparent=False,dpi=100):
+def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_light",pixels=(1280,720),transparent=False,dpi=100,profile=None):
+    start=perf_counter() if profile is not None else 0.
     run=_run(run);out=Path(out)
     preset=preset.replace("_","-") if isinstance(preset,str) else preset
     if preset not in PRESETS or theme not in THEMES:raise DomainError("unknown preset or theme")
@@ -29,6 +31,7 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
     cmap=("gray" if theme=="textbook_monochrome" else "RdBu_r" if lo<0<hi else "cividis")
     cm=matplotlib.colormaps[cmap].copy();cm.set_bad("#999999")
     style="dark_background" if theme=="scientific_dark" else "default"
+    if profile is not None:profile["data_view_s"]=perf_counter()-start;start=perf_counter()
     with plt.style.context(style),matplotlib.rc_context({"svg.fonttype":"none","font.size":11}):
         fig,(ax,diagnostic)=plt.subplots(1,2,figsize=(pixels[0]/dpi,pixels[1]/dpi),dpi=dpi,
                                        gridspec_kw={"width_ratios":[2.3,1]},layout="constrained")
@@ -58,7 +61,8 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
                 ax.set_xlim(left,right);ax.set_ylim(bottom,top)
                 for boundary in geo["boundaries"]:
                     side=boundary["side"];px,py=(left,(bottom+top)/2) if side=="xmin" else (right,(bottom+top)/2) if side=="xmax" else ((left+right)/2,bottom) if side=="ymin" else ((left+right)/2,top)
-                    ax.annotate(boundary["label"],(px,py),xytext=(3,3),textcoords="offset points",fontsize=8)
+                    dx,dy,ha,va=(4,0,"left","center") if side=="xmin" else (-4,0,"right","center") if side=="xmax" else (0,4,"center","bottom") if side=="ymin" else (0,-4,"center","top")
+                    ax.annotate(boundary["label"],(px,py),xytext=(dx,dy),textcoords="offset points",ha=ha,va=va,fontsize=8,bbox={"facecolor":"#f7f7f7","alpha":.8,"edgecolor":"none","pad":1},color="#172b42",clip_on=True)
                 fields=run.arrays
                 vx=vy=None
                 if "E_x_V_m" in fields:vx,vy=fields["E_x_V_m"],fields["E_y_V_m"]
@@ -112,7 +116,9 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
                     if key in ds and isinstance(ds[key],(int,float)):lines.append(f"{key}: {ds[key]:.6g}")
                 diagnostic.text(.02,.95,"\n".join(lines),va="top",wrap=True)
             out.parent.mkdir(parents=True,exist_ok=True)
+            if profile is not None:profile['figure_setup_s']=perf_counter()-start;start=perf_counter()
             fig.savefig(out,transparent=transparent,dpi=dpi)
+            if profile is not None:profile['render_output_s']=perf_counter()-start;start=perf_counter()
         finally:plt.close(fig)
     sidecar={"schema_version":1,"run_id":run.run_id,"run_manifest_sha256":file_hash(run.path),"figure_sha256":file_hash(out),
              "field":name,"unit":unit,"native_index":index,"physical_time_s":t,"range":[lo,hi],"theme":theme,
@@ -122,4 +128,5 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
              "data_sha256":run.manifest["artifacts"]["fields.npz"],"transparent":transparent,
              "mask":"nonfinite samples grey","clipped_count":int(np.sum((z<lo)|(z>hi)))}
     atomic_json(out.with_suffix(out.suffix+".json"),sidecar)
+    if profile is not None:profile['manifest_s']=perf_counter()-start
     return out

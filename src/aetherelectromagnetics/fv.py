@@ -1,5 +1,6 @@
 """Conservative cell-centred finite volume on a rectangular SI cross-section."""
 import numpy as np
+from time import perf_counter
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 from .constants import EPS0, MU0
@@ -8,7 +9,8 @@ from .resources import scalar_estimate
 
 SIDES=("xmin","xmax","ymin","ymax")
 
-def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), origin_m=(0,0)):
+def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), origin_m=(0,0), profile=None):
+    start=perf_counter() if profile is not None else 0.
     length=finite(length_m,"length"); origin=finite(origin_m,"origin")
     if length.shape!=(2,) or origin.shape!=(2,) or np.any(length<=0): raise DomainError("rectangle")
     if len(cells)!=2: raise DomainError("cells")
@@ -48,6 +50,7 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     b=rhs.ravel()
     check_output(A.data,b)
     if np.any(diag<=0):raise DomainError("unrepresentable FV coefficient")
+    if profile is not None:profile['setup_assembly_s']=perf_counter()-start;start=perf_counter()
     if has_dir and not np.any(b):
         u=np.zeros(shape)
     elif has_dir:
@@ -59,6 +62,7 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
         i=integer(gauge[0],"gauge x",0,nx-1); j=integer(gauge[1],"gauge y",0,ny-1)
         keep=np.arange(nx*ny)!=idx[i,j]; flat=np.zeros(nx*ny)
         flat[keep]=spsolve(A[keep][:,keep],b[keep]); u=flat.reshape(shape)
+    if profile is not None:profile['solve_s']=perf_counter()-start;start=perf_counter()
     check_output(u)
     fx=np.empty((nx+1,ny)); fy=np.empty((nx,ny+1))
     fx[1:-1]=gx*(u[:-1]-u[1:])/dy; fy[:,1:-1]=gy*(u[:,:-1]-u[:,1:])/dx
@@ -93,6 +97,7 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     # Reconstruct the normal derivative using each cell's own coefficient.
     gradx=-(fx[:-1]+fx[1:])/(2*k); grady=-(fy[:,:-1]+fy[:,1:])/(2*k)
     check_output(u+reference,gradx,grady,np.asarray(energy))
+    if profile is not None:profile["diagnostics_s"]=perf_counter()-start
     return {"potential":u+reference,"relative_potential":u,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
             "coefficient":k,"residual":residual,"normalized_residual":normalized,"residual_scale":float(denom),
             "boundary_outward":outward,"global_balance":global_balance,"normalized_global_balance":normalized_global,
