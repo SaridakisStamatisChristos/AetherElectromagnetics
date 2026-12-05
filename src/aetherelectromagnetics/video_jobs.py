@@ -4,10 +4,12 @@ import multiprocessing as mp
 import threading,queue,time,uuid,os,shutil
 from .validation import DomainError,ResourceLimit
 from .video import frames,video
+from .views import view_spec
+from .publication import Publication
 
-def _worker(run_path,stage,field,fps,seconds,event,messages):
+def _worker(run_path,stage,field,fps,seconds,pixels,publication,event,messages):
     try:
-        manifest=frames(run_path,Path(stage)/"frames",fps=fps,seconds=seconds,field=field,cancel=event.is_set)
+        manifest=frames(run_path,Path(stage)/"frames",fps=fps,seconds=seconds,field=field,cancel=event.is_set,pixels=pixels,publication=publication)
         messages.put(("phase","ENCODING"),timeout=10)
         try:
             video(manifest,Path(stage)/"video.mp4",cancel=event.is_set)
@@ -21,8 +23,8 @@ def _worker(run_path,stage,field,fps,seconds,event,messages):
 class VideoJobs:
     def __init__(self):
         self.ctx=mp.get_context("spawn");self.lock=threading.RLock();self.jobs={}
-    def start(self,run,field,directory,fps=30,seconds=6):
-        if run.status!="OK" or field not in ("E_y_V_m","H_z_A_m","E_z_V_m","H_x_A_m","H_y_A_m") or field not in run.arrays:
+    def start(self,run,field,directory,fps=30,seconds=6,pixels=(1280,720),publication=None):
+        if run.status!="OK" or view_spec(run,field)["time_axis"] is None:
             raise DomainError("video requires frozen wave field")
         directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
         if directory.is_symlink():raise DomainError("unsafe figure directory")
@@ -32,7 +34,7 @@ class VideoJobs:
                 for k in list(self.jobs)[:16]:self.jobs.pop(k)
             eid=str(uuid.uuid4());stage=directory/(".video-"+eid);stage.mkdir()
             event=self.ctx.Event();messages=self.ctx.Queue(maxsize=4)
-            proc=self.ctx.Process(target=_worker,args=(str(run.path),str(stage),field,fps,seconds,event,messages),daemon=True)
+            proc=self.ctx.Process(target=_worker,args=(str(run.path),str(stage),field,fps,seconds,pixels,Publication.model_validate(publication or {}).model_dump(mode="json"),event,messages),daemon=True)
             j={"id":eid,"project_id":run.manifest["project_id"],"status":"RENDERING","directory":directory,
                "stage":stage,"event":event,"messages":messages,"process":proc,"cancel_at":None}
             self.jobs[eid]=j

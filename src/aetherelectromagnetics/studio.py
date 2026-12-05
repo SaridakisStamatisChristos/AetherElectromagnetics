@@ -223,7 +223,7 @@ def create_app(workspace=".",port=8772):
         directory=r.path.parent.parent.parent/"figures";directory.mkdir(exist_ok=True)
         if directory.is_symlink():raise DomainError("unsafe figure directory")
         eid=str(uuid.uuid4());p=directory/(eid+"."+fmt)
-        if fmt in ("png","svg"):make_figure(r,data.get("preset",PRESETS[0]),p,index=data.get("index",0),field=data.get("field"),theme=data.get("theme","scientific_light"),scale=data.get("scale"),transparent=data.get("transparent",False))
+        if fmt in ("png","svg"):make_figure(r,data.get("preset",PRESETS[0]),p,index=data.get("index",0),field=data.get("field"),theme=data.get("theme","scientific_light"),scale=data.get("scale"),transparent=data.get("transparent",False),pixels=tuple(data.get("pixels",[1280,720])),dpi=data.get("dpi",100),publication=data.get("publication"))
         else:export(r,fmt,p)
         url=f"/api/v1/exports/{r.manifest['project_id']}/{eid}/{fmt}"
         return {"url":url,"manifest_url":url+"/manifest"}
@@ -245,7 +245,7 @@ def create_app(workspace=".",port=8772):
         r=find_run(rid)
         defaults=load_project(r.path.parent/"input.json").timeline.model_dump()
         settings=Timeline.model_validate({**defaults,**{k:data[k] for k in ("fps","seconds") if k in data}})
-        return video_jobs.start(r,data.get("field"),r.path.parent.parent.parent/"figures",settings.fps,settings.seconds)
+        return video_jobs.start(r,data.get("field"),r.path.parent.parent.parent/"figures",settings.fps,settings.seconds,tuple(data.get("pixels",[1280,720])),data.get("publication"))
     @app.get("/api/v1/video-jobs/{eid}")
     def video_status(eid):
         try:return video_jobs.get(_uuid(eid))

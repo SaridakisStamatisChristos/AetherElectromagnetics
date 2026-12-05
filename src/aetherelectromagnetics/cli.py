@@ -3,7 +3,7 @@ import argparse,json,sys
 from pathlib import Path
 from pydantic import ValidationError
 from .sdk import load_project,load_run,validate,solve,capabilities,sweep,boundary_sensitivity,refinement_study,dispersion_study
-from .workspace import save_project
+from .workspace import save_project,read_json
 from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema,migrate_run
 from .exchange import exchange,save_exchange,load_exchange,exchange_capabilities,negotiate_exchange,import_experiment
 from .contracts import schema,write_schemas,SCHEMAS
@@ -28,10 +28,10 @@ def parser():
         if name=="solve":q.add_argument("--workspace")
     q=s.add_parser("inspect");q.add_argument("run")
     q=s.add_parser("export");q.add_argument("run");q.add_argument("--format",choices=["npz","json","csv"],required=True);q.add_argument("--out",required=True)
-    q=s.add_parser("plot");q.add_argument("run");q.add_argument("--preset",choices=PRESETS,default=PRESETS[0]);q.add_argument("--out",required=True);q.add_argument("--field");q.add_argument("--index",type=int,default=0)
+    q=s.add_parser("plot");q.add_argument("run");q.add_argument("--preset",choices=PRESETS,default=PRESETS[0]);q.add_argument("--out",required=True);q.add_argument("--field");q.add_argument("--index",type=int,default=0);q.add_argument("--publication");q.add_argument("--pixels",default="[1280,720]");q.add_argument("--theme",default="scientific_light");q.add_argument("--dpi",type=int,default=100);q.add_argument("--transparent",action="store_true")
     q=s.add_parser("sweep");q.add_argument("project");q.add_argument("--parameter",required=True);q.add_argument("--values",required=True);q.add_argument("--budget",type=int,default=16)
     q=s.add_parser("study");q.add_argument("project");q.add_argument("--kind",choices=["refinement","boundary","dispersion"],required=True);q.add_argument("--point",default="[0.65,0.5]")
-    q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int);q.add_argument("--seconds",type=float);q.add_argument("--field")
+    q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int);q.add_argument("--seconds",type=float);q.add_argument("--field");q.add_argument("--publication");q.add_argument("--pixels",default="[1280,720]")
     q=s.add_parser("video");q.add_argument("manifest");q.add_argument("--out",required=True)
     q=s.add_parser("backup");q.add_argument("project");q.add_argument("--out")
     q=s.add_parser("restore");q.add_argument("backup");q.add_argument("project");q.add_argument("--expected-revision",required=True,type=int)
@@ -65,14 +65,14 @@ def main(argv=None):
             code={"OK":0,"DOMAIN_ERROR":2,"UNSUPPORTED":3,"NUMERIC_FAILURE":4,"NONCONVERGED":4,"RESOURCE_LIMIT":5,"CANCELLED":5}.get(r.status,4)
         elif c=="inspect":result=load_run(a.run).manifest
         elif c=="export":result={"path":str(export(a.run,a.format,a.out))}
-        elif c=="plot":result={"path":str(make_figure(a.run,a.preset,a.out,index=a.index,field=a.field))}
+        elif c=="plot":result={"path":str(make_figure(a.run,a.preset,a.out,index=a.index,field=a.field,publication=read_json(a.publication) if a.publication else None,pixels=tuple(json.loads(a.pixels)),theme=a.theme,dpi=a.dpi,transparent=a.transparent))}
         elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
         elif c=="study":
             p=load_project(a.project);workspace=Path(a.project).parent
             result={"cases":refinement_study(p,workspace=workspace)} if a.kind=="refinement" else dispersion_study(p,workspace=workspace) if a.kind=="dispersion" else boundary_sensitivity(p,json.loads(a.point),workspace=workspace)
         elif c=="frames":
             run=load_run(a.run);timeline=load_project(run.path.parent/"input.json").timeline
-            result={"manifest":str(frames(run,a.out,a.fps if a.fps is not None else timeline.fps,a.seconds if a.seconds is not None else timeline.seconds,field=a.field))}
+            result={"manifest":str(frames(run,a.out,a.fps if a.fps is not None else timeline.fps,a.seconds if a.seconds is not None else timeline.seconds,field=a.field,publication=read_json(a.publication) if a.publication else None,pixels=tuple(json.loads(a.pixels))))}
         elif c=="video":result={"path":str(video(a.manifest,a.out))}
         elif c=="backup":result={"path":str(backup_project(a.project,a.out))}
         elif c=="restore":result=restore_project(a.backup,a.project,a.expected_revision).model_dump(mode="json")
