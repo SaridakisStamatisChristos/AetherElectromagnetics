@@ -13,3 +13,6 @@ from .exchange import exchange,save_exchange,load_exchange,validate_exchange
 from .diagnostics import flux_convergence, fieldline_bundle, pair_energy, fv_circulation, physical_wave_snapshot, separated_pulse_interface
 
 from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema
+
+from .sdk import refinement_study
+from .views import available_views,preview_field,compare_fields,probe_history

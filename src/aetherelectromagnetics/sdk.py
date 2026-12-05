@@ -56,20 +56,44 @@ def capabilities(workspace=None):
 
 def sweep(project,parameter_path,values,budget=16,workspace="workspace"):
     p=Project.model_validate(project)
-    if not isinstance(budget,int) or not 1<=budget<=32 or len(values)>budget:raise ResourceLimit("sweep budget")
+    if type(budget) is not int or not isinstance(values,(list,tuple)) or not 1<=budget<=32 or not 1<=len(values)<=budget:raise ResourceLimit("sweep budget")
+    if not isinstance(parameter_path,str):raise DomainError("sweep model property required")
     parts=parameter_path.split(".")
-    if not parts or parts[0]!="model" or any(not part.isidentifier() for part in parts):raise DomainError("sweep model property required")
+    if len(parts)<2 or len(parts)>12 or parts[0]!="model" or any(not(part.isidentifier() or part.isascii() and part.isdecimal()) for part in parts) or any(part in ("kind","id","unit","material_id","background_material") for part in parts):raise DomainError("sweep existing numerical model property required")
+    def member(node,key):
+        if isinstance(node,list) and key.isdecimal():return int(key)
+        if isinstance(node,dict) and key in node:return key
+        raise KeyError(key)
     children=[]
     for value in values:
         data=p.model_dump(mode="json")
         try:
             target=data
-            for key in parts[:-1]:target=target[key]
-            if parts[-1] not in target:raise KeyError(parts[-1])
-            target[parts[-1]]=value
+            for key in parts[:-1]:target=target[member(target,key)]
+            key=member(target,parts[-1]);old=target[key]
+            if not isinstance(old,(int,float,list,tuple)) or isinstance(old,bool):raise ValueError("sweep target must be numeric or numeric sequence")
+            target[key]=value
             child=Project.model_validate(data)
             run=solve(child,workspace)
             children.append({"value":value,"status":run.status,"run_id":run.run_id})
-        except (ValidationError,KeyError,TypeError) as e:
+        except (ValidationError,KeyError,IndexError,TypeError,ValueError) as e:
             children.append({"value":value,"status":"DOMAIN_ERROR","error":str(e)})
     return children
+
+def refinement_study(project,grids=((16,16),(32,32),(64,64)),workspace="workspace"):
+    """Run a manufactured scalar experiment at explicitly chosen refinements."""
+    p=Project.model_validate(project)
+    if p.model.kind not in ("electrostatic_fv2d","magnetostatic_az2d"):raise DomainError("scalar manufactured project required")
+    if not 2<=len(grids)<=8:raise ResourceLimit("refinement grid count")
+    result=sweep(p,"model.domain.cells",[list(g) for g in grids],budget=8,workspace=workspace)
+    rows=[]
+    for case in result:
+        if case["status"]!="OK":rows.append(case);continue
+        run=load_run(Path(workspace)/"runs"/case["run_id"])
+        error=run.manifest["diagnostics"].get("manufactured_relative_l2")
+        if error is None:raise DomainError("no nonzero manufactured homogeneous sine reference")
+        rows.append({**case,"relative_l2":error,"max_spacing_m":max(np.array(p.model.domain.length_m)/case["value"])})
+    for a,b in zip(rows,rows[1:]):
+        if a["status"]==b["status"]=="OK" and a["relative_l2"]>0 and b["relative_l2"]>0 and a["max_spacing_m"]>b["max_spacing_m"]:
+            b["observed_order"]=float(np.log(a["relative_l2"]/b["relative_l2"])/np.log(a["max_spacing_m"]/b["max_spacing_m"]))
+    return rows

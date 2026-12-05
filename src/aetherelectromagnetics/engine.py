@@ -44,6 +44,16 @@ def _static(m):
     result["boundary_model"]="closed rectangular scalar finite volume; invariant z; center gradients reconstructed"
     if not electric:
         result["ampere_native"]=fv_circulation(result)
+    if m.sources and all(s.kind=="manufactured_sine" for s in m.sources) and not m.regions and all(b["kind"]=="dirichlet" and b["value"]==0 for b in bc.values()):
+        lx,ly=m.domain.length_m
+        w2=(np.pi/lx)**2+(np.pi/ly)**2
+        factor=k.flat[0] if electric else 1/k.flat[0]
+        ref=density/(factor*w2)
+        key="phi_V" if electric else "A_z_T_m";error=result[key]-ref
+        result["phi_reference_V" if electric else "A_z_reference_T_m"]=ref
+        result["phi_error_V" if electric else "A_z_error_T_m"]=error
+        norm=float(np.linalg.norm(ref));result["manufactured_relative_l2"]=float(np.linalg.norm(error)/norm) if norm else None
+        result["manufactured_reference"]="continuous homogeneous sine solution sampled on native cell centers"
     return result
 
 def _pulse(source,shape):
@@ -163,6 +173,7 @@ def compute(project,cancel=None,progress=None):
         if k not in ("basis","Ehat","Hhat","average_S_W_m2") and isinstance(a[k],np.ndarray) and a[k].shape[0]==len(pts):
             a[k]=a[k].reshape((nx,ny)+a[k].shape[1:])
     a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice")
+    if m.kind=="plane_wave":a["time_s"]=m.time_s
     if m.kind=="coulomb":
         pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
         a["external_force_N"]=external_forces(pos,q,EPS0*m.eps_r)
