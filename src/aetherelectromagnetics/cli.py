@@ -53,13 +53,12 @@ def main(argv=None):
             uvicorn.run(create_app(a.workspace,a.port),host=a.host,port=a.port);return 0
         print(json.dumps(result,ensure_ascii=True,allow_nan=False))
         return code
-    except NotImplementedError as e:code=3
-    except ResourceLimit as e:code=5
-    except (ValidationError,DomainError,ValueError) as e:code=2
-    except OSError as e:code=6
-    except (ArithmeticError,RuntimeError) as e:code=4
-    # Exception target is cleared at the end of except; emit a stable status.
-    print(json.dumps({"status":"ERROR","exit_code":code}),file=sys.stderr)
+    except NotImplementedError as e:code=3;message=str(e)
+    except ResourceLimit as e:code=5;message=str(e)
+    except (ValidationError,DomainError,ValueError) as e:code=2;message=str(e)
+    except OSError as e:code=6;message=str(e)
+    except (ArithmeticError,RuntimeError) as e:code=4;message=str(e)
+    print(json.dumps({"status":"ERROR","exit_code":code,"message":message}),file=sys.stderr)
     return code
 
 if __name__=="__main__":raise SystemExit(main())

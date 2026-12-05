@@ -52,9 +52,15 @@ def probe(run,name,index,x_m,y_m=None):
     i=int(np.argmin(abs(x-x_m)))
     j=int(np.argmin(abs(y-y_m))) if z.ndim==2 else None
     v=z[i] if j is None else z[i,j]
-    return {"field":name,"value":float(v) if np.isfinite(v) else None,"valid":bool(np.isfinite(v)),
+    result={"field":name,"value":float(v) if np.isfinite(v) else None,"valid":bool(np.isfinite(v)),
             "unit":unit,"requested_m":[x_m,y_m],"native_m":[float(x[i]),None if j is None else float(y[j])],
             "method":"explicit nearest native sample","time_s":time}
+    r=_run(run)
+    if r.manifest["fields"][name]["axes"][-1]=="component":
+        vec=r.arrays[name][i] if j is None else r.arrays[name][i,j]
+        result["components"]=[float(q) if np.isfinite(q) else None for q in vec]
+        result["value_kind"]="vector magnitude"
+    return result
 
 def scale_for(run,name=None):
     run=_run(run);name=name or _field(run)
@@ -119,7 +125,16 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
             fig.suptitle(p.title+" | "+run.status,fontsize=15,fontweight="bold")
             a=run.arrays;ds=run.manifest["diagnostics"]
             energy=next((k for k in a if k.startswith("modified_energy_")),None)
-            if energy:
+            if preset=="magnetic-comparison" and "loop_axis_exact_T" in a:
+                diagnostic.plot(a["loop_axis_z_m"],a["loop_axis_exact_T"],label="Analytic axis")
+                diagnostic.plot(a["loop_axis_z_m"],a["loop_axis_numeric_T"],"--",label="Polygon quadrature")
+                diagnostic.set_xlabel("Distance along axis [m]");diagnostic.set_ylabel("B along axis [T]");diagnostic.legend(fontsize=8);diagnostic.set_title("Independent axis comparison")
+            elif preset=="cavity-convergence" and "mode_probe_reference_V_m" in a:
+                diagnostic.plot(a["time_E_s"],a["mode_probe_reference_V_m"],label="Discrete eigenmode")
+                diagnostic.plot(a["time_E_s"],a["mode_probe_actual_V_m"],"--",label="Yee probe")
+                diagnostic.set_xlabel("Time [s]");diagnostic.set_ylabel("E [V/m]");diagnostic.legend(fontsize=8)
+                diagnostic.set_title("Discrete mode comparison")
+            elif energy:
                 ts=a["diagnostic_time_s"];diagnostic.plot(ts,a[energy],label="Modified energy")
                 for prefix,label in (("source_work_","Source work"),("joule_","Joule loss")):
                     key=next((k for k in a if k.startswith(prefix)),None)
@@ -127,7 +142,7 @@ def make_figure(run,preset,out,index=0,field=None,scale=None,theme="scientific_l
                 diagnostic.set_xlabel("Time [s]");diagnostic.set_ylabel(run.manifest["fields"][energy]["unit"])
                 diagnostic.legend(fontsize=8);diagnostic.set_title("Discrete energy accounting")
             elif "residual" in a:
-                r=a["residual"];im=diagnostic.pcolormesh(x,y,np.abs(r).T,shading="nearest",cmap="cividis")
+                r=a["residual"];im=diagnostic.pcolormesh(a["x_m"],a["y_m"],np.abs(r).T,shading="nearest",cmap="cividis")
                 diagnostic.set_aspect("equal");diagnostic.set_xlabel("x [m]");diagnostic.set_ylabel("y [m]")
                 fig.colorbar(im,ax=diagnostic,label=run.manifest["fields"]["residual"]["unit"])
                 diagnostic.set_title("Absolute cell balance residual")

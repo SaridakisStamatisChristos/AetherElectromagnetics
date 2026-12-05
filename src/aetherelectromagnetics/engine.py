@@ -2,9 +2,9 @@
 import numpy as np
 from .models import Project,ScalarModel,Wave1D,Wave2D,aligned,validate_project
 from .constants import EPS0,MU0
-from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface
+from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface,loop_axis,dipole_far,external_forces,ampere_circle,fieldline
 from .fv import electrostatic,magnetostatic
-from .yee import yee1d,tmz2d
+from .yee import yee1d,tmz2d,dispersion_1d,dispersion_tmz
 from .validation import DomainError
 
 def _static(m):
@@ -30,13 +30,13 @@ def _static(m):
     fn=electrostatic if electric else magnetostatic
     a=fn(m.domain.length_m,m.domain.cells,k,density,bc,gauge=m.gauge,origin_m=m.domain.origin_m)
     if electric:
-        keys=["phi_V","D_x_C_m2","D_y_C_m2","E_x_V_m","E_y_V_m","capacitance_F_m","energy_J_m"]
+        keys=["phi_V","D_x_C_m2","D_y_C_m2","E_x_V_m","E_y_V_m","capacitance_F_m","energy_J_m","E_interface_x_left_V_m","E_interface_x_right_V_m","E_interface_y_lower_V_m","E_interface_y_upper_V_m"]
         a["electrode_charge_C_m"]=a["electrode_charge"]
         a["boundary_outward_C_m"]=a["boundary_outward"]
     else:
         keys=["A_z_T_m","H_x_A_m","H_y_A_m","B_x_T","B_y_T","B_x_compatible_T","B_y_compatible_T","div_B_T_m","energy_J_m"]
         a["boundary_outward_A"]=a["boundary_outward"]
-    result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual","global_balance","dx_m","dy_m"]}
+    result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual_scale","residual","global_balance","dx_m","dy_m"]}
     result["material_coefficient"]=k;result["source_density"]=density
     result.update({k:v for k,v in a.items() if k.startswith(("electrode_charge_C","boundary_outward_"))})
     result["boundary_model"]="closed rectangular scalar finite volume; invariant z; center gradients reconstructed"
@@ -55,16 +55,41 @@ def _waves(m,cancel,progress):
     common=dict(steps=m.steps,stride=m.stride,dt=m.dt_s,safety=m.safety,mode=m.mode,cancel=cancel,progress=progress)
     if isinstance(m,Wave1D):
         shape=(m.intervals+(m.boundary=="pec"),)
-        return yee1d(m.length_m,m.intervals,boundary=m.boundary,eps=EPS0*mat.eps_r,mu=MU0*mat.mu_r,
-                     sigma=mat.sigma_S_m,E0=m.initial_E_V_m,current=_pulse(m.current,shape),**common)
+        mats={a.id:a for a in (mat,*m.materials)}
+        def sample(count,offset,attr,scale):
+            i=np.arange(count)+offset
+            a=np.full(count,getattr(mat,attr)*scale)
+            for region in m.regions:
+                l,h=np.rint(np.asarray(region.bounds_m)/m.length_m*m.intervals).astype(int)
+                mask=(i>=l)&((i<h)|((h==m.intervals)&(i<=h)))
+                a[mask]=getattr(mats[region.material_id],attr)*scale
+            return a
+        ep=sample(shape[0],0,"eps_r",EPS0);mu=sample(m.intervals,.5,"mu_r",MU0);sigma=sample(shape[0],0,"sigma_S_m",1.)
+        result=yee1d(m.length_m,m.intervals,boundary=m.boundary,eps=ep,mu=mu,
+                     sigma=sigma,E0=m.initial_E_V_m,current=_pulse(m.current,shape),**common)
+        result.update(eps_F_m=ep,mu_H_m=mu,sigma_S_m=sigma)
+        if m.mode:
+            t=result["time_E_s"];x=result["x_E_m"];k=(2 if m.boundary=="periodic" else 1)*np.pi*m.mode/m.length_m
+            w=dispersion_1d(k,m.length_m/m.intervals,result["dt_s"],ep[0],mu[0])
+            probe=int(np.argmax(abs(result["E_y_V_m"][0])))
+            a=result["E_y_V_m"][:,probe]
+            ref=np.cos(k*x[probe]-w*t) if m.boundary=="periodic" else np.sin(k*x[probe])*np.cos(w*t)
+            result.update(mode_probe_actual_V_m=a,mode_probe_reference_V_m=ref,mode_probe_x_m=float(x[probe]),
+                          discrete_frequency_Hz=float(w/(2*np.pi)),continuum_frequency_Hz=float(k/(2*np.pi*np.sqrt(ep[0]*mu[0]))),
+                          mode_probe_max_error_V_m=float(np.max(abs(a-ref))))
+        if m.current:
+            shortest=2*np.pi*m.current.width_s/3/np.sqrt(np.max(ep)*np.max(mu))
+            result["resolution_warning"]="Gaussian spectral width estimate: three angular standard deviations; fewer than 20 cells per wavelength" if shortest/(m.length_m/m.intervals)<20 else "Gaussian spectral width estimate: at least 20 cells per wavelength"
+        return result
     nx,ny=m.intervals;dx,dy=np.array(m.length_m)/m.intervals
     materials={a.id:a for a in (mat,*m.materials)}
     def sampled(xs,ys,attr,scale):
         a=np.full((len(xs),len(ys)),getattr(mat,attr)*scale)
         for r in m.regions:
-            x,y,X,Y=r.bounds_m
-            # Half-open internal regions; include outer upper boundary if coincident.
-            mask=((xs>=x)&((xs<X)|((X==m.length_m[0])&(xs<=X))))[:,None]&((ys>=y)&((ys<Y)|((Y==m.length_m[1])&(ys<=Y))))[None,:]
+            x,y,X,Y=np.rint(np.array(r.bounds_m)/[dx,dy,dx,dy]).astype(int)
+            # Native integer and half-integer grid indices avoid floating boundary ambiguity.
+            i=np.rint(2*xs/dx)/2;j=np.rint(2*ys/dy)/2
+            mask=((i>=x)&((i<X)|((X==nx)&(i<=X))))[:,None]&((j>=y)&((j<Y)|((Y==ny)&(j<=Y))))[None,:]
             a[mask]=getattr(materials[r.material_id],attr)*scale
         return a
     x=np.arange(nx+1)*dx;y=np.arange(ny+1)*dy
@@ -72,6 +97,17 @@ def _waves(m,cancel,progress):
     mux=sampled(x,y[:-1]+dy/2,"mu_r",MU0);muy=sampled(x[:-1]+dx/2,y,"mu_r",MU0)
     result=tmz2d(m.length_m,m.intervals,eps=eps,mu_x=mux,mu_y=muy,sigma=sigma,current=_pulse(m.current,(nx+1,ny+1)),**common)
     result["eps_F_m"]=eps;result["sigma_S_m"]=sigma;result["mu_x_H_m"]=mux;result["mu_y_H_m"]=muy
+    if m.mode:
+        t=result["time_E_s"];kx=np.pi*m.mode[0]/m.length_m[0];ky=np.pi*m.mode[1]/m.length_m[1]
+        w=dispersion_tmz(kx,ky,dx,dy,result["dt_s"],eps.flat[0],mux.flat[0])
+        i,j=np.unravel_index(np.argmax(abs(result["E_z_V_m"][0])),(nx+1,ny+1))
+        a=result["E_z_V_m"][:,i,j];ref=np.sin(kx*x[i])*np.sin(ky*y[j])*np.cos(w*t)
+        result.update(mode_probe_actual_V_m=a,mode_probe_reference_V_m=ref,mode_probe_x_m=float(x[i]),mode_probe_y_m=float(y[j]),
+                      discrete_frequency_Hz=float(w/(2*np.pi)),continuum_frequency_Hz=float(np.hypot(kx,ky)/(2*np.pi*np.sqrt(eps.flat[0]*mux.flat[0]))),
+                      mode_probe_max_error_V_m=float(np.max(abs(a-ref))))
+    if m.current:
+        shortest=2*np.pi*m.current.width_s/3/np.sqrt(np.max(eps)*max(np.max(mux),np.max(muy)))
+        result["resolution_warning"]="Gaussian spectral width estimate: three angular standard deviations; fewer than 20 cells per wavelength" if shortest/max(dx,dy)<20 else "Gaussian spectral width estimate: at least 20 cells per wavelength"
     return result
 
 def evaluate_points(model,points_m):
@@ -119,4 +155,21 @@ def compute(project,cancel=None,progress=None):
         if k not in ("basis","Ehat","Hhat","average_S_W_m2") and isinstance(a[k],np.ndarray) and a[k].shape[0]==len(pts):
             a[k]=a[k].reshape((nx,ny)+a[k].shape[1:])
     a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice")
+    if m.kind=="coulomb":
+        pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
+        a["external_force_N"]=external_forces(pos,q,EPS0*m.eps_r)
+        if len(q)==2 and q[0]==-q[1] and q[0]!=0:
+            center=pos.mean(axis=0);moment=q[0]*(pos[0]-pos[1])
+            approx=dipole_far(pts,moment,center,EPS0*m.eps_r,m.exclusion_m)
+            a["dipole_far_phi_V"]=approx["phi_V"].reshape(nx,ny)
+            a["dipole_far_valid"]=approx["valid"].reshape(nx,ny)
+            a["dipole_far_model"]="far-field approximation; compare only when distance greatly exceeds source separation"
+    if m.kind=="loop":
+        z=np.linspace(-2*m.radius_m,2*m.radius_m,81)
+        axis=np.asarray(m.axis,dtype=float);axis/=np.linalg.norm(axis)
+        pz=np.asarray(m.origin_m)+z[:,None]*axis
+        numeric=loop(pz,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.segments,m.exclusion_m)
+        a.update(loop_axis_z_m=z,loop_axis_numeric_T=numeric["B_T"]@axis,
+                 loop_axis_exact_T=loop_axis(z,m.radius_m,m.current_A,MU0*m.mu_r))
+    if m.kind=="wire":a["ampere_circulation_A"]=ampere_circle(m.current_A,1.,MU0*m.mu_r)
     return a

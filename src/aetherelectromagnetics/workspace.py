@@ -62,6 +62,11 @@ def _meta(name,array,model):
     kind=model["kind"];shape=list(array.shape);axes=[];offsets={}
     is_wave=kind in ("yee1d","tmz2d")
     if name.startswith("time_") or name=="diagnostic_time_s":axes=["time"];unit="s"
+    elif name=="loop_axis_z_m":axes=["axis_distance"];unit="m"
+    elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
+    elif name=="external_force_N":axes=["source","component"];unit="N"
+    elif name=="dipole_far_valid":unit="1"
+    elif name.startswith("mode_probe_"):axes=["time"];unit="V/m"
     elif name.startswith(("x_","y_")) and name.endswith("_m"):
         axes=[name.split("_")[0]];unit="m"
     elif name.endswith("_V_m"):unit="V/m"
@@ -92,10 +97,12 @@ def _meta(name,array,model):
             if name.startswith("H_z_"):offsets["x"]="half cell"
             if name.startswith("H_x_"):offsets["y"]="half cell"
             if name.startswith("H_y_"):offsets["x"]="half cell"
-        elif array.ndim==1:axes=["time" if is_wave else "x"]
+        elif array.ndim==1:axes=["x" if name in ("eps_F_m","mu_H_m","sigma_S_m") or not is_wave else "time"]
         elif array.ndim==2:axes=["x","y"]
         elif array.ndim==3:axes=["x","y","component"]
         else:axes=[f"axis_{i}" for i in range(array.ndim)]
+    if name.startswith("E_interface_x_"):offsets["x"]="internal face"
+    if name.startswith("E_interface_y_"):offsets["y"]="internal face"
     if name in ("D_x_C_m2","H_y_A_m","B_x_compatible_T") and not is_wave:offsets["x"]="face"
     if name in ("D_y_C_m2","H_x_A_m","B_y_compatible_T") and not is_wave:offsets["y"]="face"
     return {"shape":shape,"dtype":array.dtype.str,"axes":axes,"unit":unit,"native_offsets":offsets}
