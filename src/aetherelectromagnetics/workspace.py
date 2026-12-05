@@ -39,7 +39,10 @@ def atomic_json(path,data):
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
-def load_project(path):return Project.model_validate(read_json(path))
+def load_project(path):
+    data=read_json(path)
+    if not isinstance(data,dict) or data.get("schema_version")!=1:raise DomainError("unsupported or missing project schema")
+    return Project.model_validate(data)
 @contextmanager
 def _lock(path):
     try:fd=os.open(path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
@@ -65,8 +68,10 @@ def _meta(name,array,model):
     elif name=="loop_axis_z_m":axes=["axis_distance"];unit="m"
     elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
     elif name=="external_force_N":axes=["source","component"];unit="N"
+    elif name=="external_force_valid":axes=["source"];unit="1"
     elif name=="dipole_far_valid":unit="1"
     elif name.startswith("mode_probe_"):axes=["time"];unit="V/m"
+    elif name=="joule_density_J_m3":axes=["x"] if kind=="yee1d" else ["x","y"];unit="J/m^3"
     elif name.startswith(("x_","y_")) and name.endswith("_m"):
         axes=[name.split("_")[0]];unit="m"
     elif name.endswith("_V_m"):unit="V/m"
@@ -132,13 +137,15 @@ def publish(project,workspace,result,status="OK",elapsed=0.):
             else:diagnostics[k]=v
         if sum(a.nbytes for a in arrays.values())>MAX_ARRAYS:raise ResourceLimit("result budget")
         if arrays:np.savez_compressed(stage/"fields.npz",**arrays)
-        fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"numpy":np.__version__,"python":sys.version,"platform":platform.platform(),"backend":"reference-v0.1"}))
+        import scipy
+        environment={"numpy":np.__version__,"scipy":scipy.__version__,"python":sys.version,"platform":platform.platform(),"backend":"reference-v0.1"}
+        fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":environment}))
         atomic_json(stage/"input.json",data)
         inventory={"input.json":file_hash(stage/"input.json")}
         if arrays:inventory["fields.npz"]=file_hash(stage/"fields.npz")
         manifest={"schema_version":1,"run_id":run_id,"project_id":str(p.project_id),"revision":p.revision,
                   "status":status,"created_utc":datetime.now(timezone.utc).isoformat(),"elapsed_s":elapsed,
-                  "fingerprint":fingerprint,"constant_set":CONSTANT_SET,"backend":"reference-v0.1",
+                  "fingerprint":fingerprint,"constant_set":CONSTANT_SET,"backend":"reference-v0.1","environment":environment,
                   "artifacts":inventory,"fields":{k:_meta(k,v,data["model"]) for k,v in arrays.items()},
                   "diagnostics":diagnostics}
         atomic_json(stage/"run.json",manifest)
@@ -155,14 +162,20 @@ def load_run(path):
     manifest=read_json(path)
     required={"schema_version","run_id","project_id","revision","status","fingerprint","artifacts","fields","diagnostics"}
     if not required<=manifest.keys() or manifest["schema_version"]!=1:raise DomainError("invalid run schema")
-    if manifest["run_id"]!=path.parent.name:raise DomainError("run identity mismatch")
+    try:
+        if str(uuid.UUID(manifest["run_id"]))!=manifest["run_id"] or manifest["run_id"]!=path.parent.name:raise ValueError()
+    except (ValueError,TypeError,AttributeError):raise DomainError("run identity mismatch")
     if manifest["status"] not in ("OK","DOMAIN_ERROR","UNSUPPORTED","SINGULAR","NONCONVERGED","NUMERIC_FAILURE","RESOURCE_LIMIT","CANCELLED","PARTIAL"):raise DomainError("invalid run status")
     names=set(manifest["artifacts"])
     if names not in ({"input.json"},{"input.json","fields.npz"}):raise DomainError("unexpected artifact inventory")
+    if manifest["status"]=="OK" and ("fields.npz" not in names or not manifest["fields"]):raise DomainError("OK run without fields")
     for name,checksum in manifest["artifacts"].items():
         if file_hash(path.parent/name)!=checksum:raise DomainError("artifact hash mismatch")
     project=load_project(path.parent/"input.json")
     if str(project.project_id)!=manifest["project_id"] or project.revision!=manifest["revision"]:raise DomainError("input identity mismatch")
+    data=project.model_dump(mode="json")
+    expected=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":manifest.get("environment")}))
+    if manifest.get("constant_set")!=CONSTANT_SET or expected!=manifest["fingerprint"]:raise DomainError("run fingerprint mismatch")
     arrays={}
     if "fields.npz" in names:
         archive=path.parent/"fields.npz"

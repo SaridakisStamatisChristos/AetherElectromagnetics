@@ -72,7 +72,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         hm=.5*dt/m*grad(e) if Hminus is None else native(Hminus,hs,"Hminus")
     if boundary=="pec" and np.any(e[[0,-1]]!=0): raise DomainError("PEC initial E endpoints must be zero")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
-    est=[]; hst=[]; times=[]; energies=[]; work=[0.]; loss=[0.]
+    est=[]; hst=[]; times=[]; energies=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
     status="OK"
     for j in range(steps+1):
         hp=hm-dt/m*grad(e)
@@ -90,14 +90,15 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         if boundary=="pec":new[[0,-1]]=0
         mid=(e+new)/2
         work.append(work[-1]-float(dt*dx*np.sum(J*mid)))
-        loss.append(loss[-1]+float(dt*dx*np.sum(sig*mid*mid)))
+        incremental=dt*sig*mid*mid;loss_map+=incremental
+        loss.append(loss[-1]+float(dx*np.sum(incremental)))
         e,hm=new,hp
         if progress is not None: progress(j+1,steps)
     en=np.asarray(energies); work=np.asarray(work[:len(en)]); loss=np.asarray(loss[:len(en)])
     return {"status":status,"E_y_V_m":np.asarray(est),"H_z_A_m":np.asarray(hst),
             "x_E_m":x,"x_H_m":xh,"time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m2":en,"source_work_J_m2":work,
-            "joule_J_m2":loss,"closure_J_m2":en-en[0]-work+loss,"dt_s":dt,"cfl_ratio":dt/limit,
+            "joule_J_m2":loss,"joule_density_J_m3":loss_map,"closure_J_m2":en-en[0]-work+loss,"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":boundary,"energy_model":"modified staggered energy per transverse area"}
 
 def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
@@ -126,7 +127,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     scale=max(float(np.max(abs(mx*hx)))/dx,float(np.max(abs(my*hy)))/dy,np.finfo(float).tiny)
     if np.max(abs(initial_div))>1e-10*scale:raise DomainError("initial B violates native discrete divergence")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
-    est=[]; xst=[]; yst=[]; times=[]; energies=[]; divergences=[]; work=[0.]; loss=[0.]
+    est=[]; xst=[]; yst=[]; times=[]; energies=[]; divergences=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
     status="OK"
     for j in range(steps+1):
         px=hx-dt/mx*gy(e); py=hy+dt/my*gx(e)
@@ -145,7 +146,8 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
         new[sl]=a[sl]*e[sl]+b[sl]*(gx(py)[:,1:-1]-gy(px)[1:-1,:]-J[sl])
         mid=(e+new)/2
         work.append(work[-1]-float(dt*dx*dy*np.sum(J*mid)))
-        loss.append(loss[-1]+float(dt*dx*dy*np.sum(sig*mid*mid)))
+        incremental=dt*sig*mid*mid;loss_map+=incremental
+        loss.append(loss[-1]+float(dx*dy*np.sum(incremental)))
         e,hx,hy=new,px,py
         if progress is not None:progress(j+1,steps)
     en=np.asarray(energies);work=np.asarray(work[:len(en)]);loss=np.asarray(loss[:len(en)])
@@ -153,6 +155,6 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
             "x_E_m":x,"y_E_m":y,"x_Hy_m":x[:-1]+dx/2,"y_Hx_m":y[:-1]+dy/2,
             "time_E_s":np.asarray(times),"time_H_s":np.asarray(times)-dt/2,
             "diagnostic_time_s":np.arange(len(en))*dt,"modified_energy_J_m":en,
-            "source_work_J_m":work,"joule_J_m":loss,"closure_J_m":en-en[0]-work+loss,
+            "source_work_J_m":work,"joule_J_m":loss,"joule_density_J_m3":loss_map,"closure_J_m":en-en[0]-work+loss,
             "max_div_B_T_m":np.asarray(divergences),"dt_s":dt,"cfl_ratio":dt/limit,
             "boundary":"pec","energy_model":"modified staggered energy per invariant z length"}

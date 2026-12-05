@@ -68,7 +68,7 @@ def _waves(m,cancel,progress):
         result=yee1d(m.length_m,m.intervals,boundary=m.boundary,eps=ep,mu=mu,
                      sigma=sigma,E0=m.initial_E_V_m,current=_pulse(m.current,shape),**common)
         result.update(eps_F_m=ep,mu_H_m=mu,sigma_S_m=sigma)
-        if m.mode:
+        if m.mode and m.current is None:
             t=result["time_E_s"];x=result["x_E_m"];k=(2 if m.boundary=="periodic" else 1)*np.pi*m.mode/m.length_m
             w=dispersion_1d(k,m.length_m/m.intervals,result["dt_s"],ep[0],mu[0])
             probe=int(np.argmax(abs(result["E_y_V_m"][0])))
@@ -97,7 +97,7 @@ def _waves(m,cancel,progress):
     mux=sampled(x,y[:-1]+dy/2,"mu_r",MU0);muy=sampled(x[:-1]+dx/2,y,"mu_r",MU0)
     result=tmz2d(m.length_m,m.intervals,eps=eps,mu_x=mux,mu_y=muy,sigma=sigma,current=_pulse(m.current,(nx+1,ny+1)),**common)
     result["eps_F_m"]=eps;result["sigma_S_m"]=sigma;result["mu_x_H_m"]=mux;result["mu_y_H_m"]=muy
-    if m.mode:
+    if m.mode and m.current is None:
         t=result["time_E_s"];kx=np.pi*m.mode[0]/m.length_m[0];ky=np.pi*m.mode[1]/m.length_m[1]
         w=dispersion_tmz(kx,ky,dx,dy,result["dt_s"],eps.flat[0],mux.flat[0])
         i,j=np.unravel_index(np.argmax(abs(result["E_z_V_m"][0])),(nx+1,ny+1))
@@ -158,6 +158,7 @@ def compute(project,cancel=None,progress=None):
     if m.kind=="coulomb":
         pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
         a["external_force_N"]=external_forces(pos,q,EPS0*m.eps_r)
+        a["external_force_valid"]=np.all(np.isfinite(a["external_force_N"]),axis=1)
         if len(q)==2 and q[0]==-q[1] and q[0]!=0:
             center=pos.mean(axis=0);moment=q[0]*(pos[0]-pos[1])
             approx=dipole_far(pts,moment,center,EPS0*m.eps_r,m.exclusion_m)

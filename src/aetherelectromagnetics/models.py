@@ -13,7 +13,7 @@ Vec3=tuple[float,float,float]
 Side=Literal["xmin","xmax","ymin","ymax"]
 
 class Frozen(BaseModel):
-    model_config=ConfigDict(extra="forbid",frozen=True,allow_inf_nan=False)
+    model_config=ConfigDict(extra="forbid",frozen=True,allow_inf_nan=False,revalidate_instances="always")
 class Material(Frozen):
     id:str=Field(min_length=1,max_length=64)
     eps_r:Positive=1.

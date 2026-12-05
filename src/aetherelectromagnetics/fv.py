@@ -83,11 +83,11 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     denom=max(scale,np.finfo(float).tiny)
     normalized=float(np.max(abs(residual))/denom)
     check_output(fx,fy,residual)
-    if normalized>1e-8: raise FloatingPointError(f"FV residual {normalized:g}")
+    if normalized>1e-10: raise FloatingPointError(f"FV residual {normalized:g}")
     # Reconstruct the normal derivative using each cell's own coefficient.
     gradx=-(fx[:-1]+fx[1:])/(2*k); grady=-(fy[:,:-1]+fy[:,1:])/(2*k)
     check_output(u+reference,gradx,grady,np.asarray(energy))
-    return {"potential":u+reference,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
+    return {"potential":u+reference,"relative_potential":u,"flux_x":fx,"flux_y":fy,"grad_x":gradx,"grad_y":grady,
             "coefficient":k,"residual":residual,"normalized_residual":normalized,"residual_scale":float(denom),
             "boundary_outward":outward,"global_balance":float(sum(outward.values())-rho.sum()*dx*dy),
             "electrode_charge":electrode,"energy_quadratic":float(energy),
@@ -121,13 +121,13 @@ def magnetostatic(length_m,cells,mu=MU0,J_z=0.,boundaries=None,**kwargs):
     m=finite(mu,"mu")
     if np.any(m<=0): raise DomainError("mu")
     s=scalar_fv(length_m,cells,1/m,J_z,boundaries,**kwargs)
-    a=s["potential"]; dx=s["dx_m"]; dy=s["dy_m"]
+    a=s["relative_potential"]; dx=s["dx_m"]; dy=s["dy_m"]
     # Independent compatible curl reconstruction on an explicitly extrapolated vertex grid.
     p=np.pad(a,1,mode="edge")
     av=(p[:-1,:-1]+p[1:,:-1]+p[:-1,1:]+p[1:,1:])/4
     bx=np.diff(av,axis=1)/dy; by=-np.diff(av,axis=0)/dx
     div=np.diff(bx,axis=0)/dx+np.diff(by,axis=1)/dy
-    return {**s,"A_z_T_m":a,"H_y_A_m":s["flux_x"],"H_x_A_m":-s["flux_y"],
+    return {**s,"A_z_T_m":s["potential"],"H_y_A_m":s["flux_x"],"H_x_A_m":-s["flux_y"],
             "B_x_T":s["grad_y"],"B_y_T":-s["grad_x"],
             "B_x_compatible_T":bx,"B_y_compatible_T":by,"div_B_T_m":div,
             "energy_J_m":s["energy_quadratic"] if all(b["kind"]=="dirichlet" or b["value"]==0 for b in boundaries.values()) else None}
