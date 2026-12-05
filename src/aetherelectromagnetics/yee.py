@@ -3,11 +3,16 @@ import numpy as np
 from .constants import EPS0,MU0
 from .validation import DomainError,ResourceLimit,finite,scalar,integer,native,check_output
 
-def _settings(length, intervals, steps, stride, eps, mu, dt, sigma, safety, dimensions):
+def _settings(length, intervals, steps, stride, eps, mu, dt, sigma, safety, dimensions, save_indices=None):
     n=tuple(integer(i,"intervals",2,512 if dimensions==2 else 65536) for i in intervals)
     count=integer(steps,"steps",1,20000)
     stride=integer(stride,"stride",1,count)
-    frames=1+count//stride+bool(count%stride)
+    schedule=set(range(0,count+1,stride))|{count}
+    if save_indices is not None:
+        requested=tuple(integer(i,"save index",0,count) for i in save_indices)
+        if not requested or requested!=tuple(sorted(set(requested))) or requested[0]!=0 or requested[-1]!=count:raise DomainError("save indices must be sorted unique and include endpoints")
+        schedule=set(requested)
+    frames=len(schedule)
     if frames>200: raise ResourceLimit("maximum 200 saved states")
     lengths=finite(length,"length")
     if lengths.shape!=(dimensions,) or np.any(lengths<=0): raise DomainError("positive lengths required")
@@ -16,7 +21,7 @@ def _settings(length, intervals, steps, stride, eps, mu, dt, sigma, safety, dime
         raise ResourceLimit("estimated native storage exceeds 256 MiB")
     s=scalar(safety,"safety",positive=True)
     if s>1: raise DomainError("safety <=1")
-    return n,count,stride,h,s
+    return n,count,schedule,h,s
 
 def _dt(eps, mus, spacing, safety, dt):
     v=1/np.sqrt(np.min(eps)*min(np.min(m) for m in mus))
@@ -43,9 +48,9 @@ def dispersion_tmz(kx,ky,dx,dy,dt,eps=EPS0,mu=MU0):
 
 def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, mu=MU0,
           sigma=0., dt=None, safety=.95, E0=0., Hminus=None, current=None, mode=None,
-          cancel=None, progress=None):
+          cancel=None, progress=None,save_indices=None):
     if boundary not in ("periodic","pec"): raise DomainError("boundary must be periodic or pec")
-    (n,),steps,stride,(dx,),safety=_settings([length_m],[intervals],steps,stride,eps,mu,dt,sigma,safety,1)
+    (n,),steps,schedule,(dx,),safety=_settings([length_m],[intervals],steps,stride,eps,mu,dt,sigma,safety,1,save_indices)
     es=(n if boundary=="periodic" else n+1,); hs=(n,)
     ep=native(eps,es,"eps",positive=True); m=native(mu,hs,"mu",positive=True)
     sig=native(sigma,es,"sigma",nonnegative=True)
@@ -79,7 +84,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         energy=.5*dx*(np.sum(ep*e*e)+np.sum(m*hm*hp))
         check_output(e,hm,hp,np.asarray(energy))
         energies.append(float(energy))
-        if j%stride==0 or j==steps:
+        if j in schedule:
             est.append(e.copy()); hst.append(hm.copy()); times.append(j*dt)
         if j==steps: break
         if cancel is not None and cancel():
@@ -103,8 +108,8 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
 
 def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
           sigma=0., dt=None,safety=.95,E0=0.,Hxminus=None,Hyminus=None,current=None,
-          mode=None,cancel=None,progress=None):
-    (nx,ny),steps,stride,(dx,dy),safety=_settings(length_m,intervals,steps,stride,eps,mu_x,dt,sigma,safety,2)
+          mode=None,cancel=None,progress=None,save_indices=None):
+    (nx,ny),steps,schedule,(dx,dy),safety=_settings(length_m,intervals,steps,stride,eps,mu_x,dt,sigma,safety,2,save_indices)
     es=(nx+1,ny+1); xs=(nx+1,ny); ys=(nx,ny+1)
     ep=native(eps,es,"eps",positive=True); mx=native(mu_x,xs,"mu_x",positive=True)
     my=native(mu_y,ys,"mu_y",positive=True); sig=native(sigma,es,"sigma",nonnegative=True)
@@ -135,7 +140,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
         div=gx(mx*hx)+gy(my*hy)
         check_output(e,hx,hy,px,py,div,np.asarray(energy))
         energies.append(float(energy)); divergences.append(float(np.max(abs(div))))
-        if j%stride==0 or j==steps:
+        if j in schedule:
             est.append(e.copy());xst.append(hx.copy());yst.append(hy.copy());times.append(j*dt)
         if j==steps:break
         if cancel is not None and cancel():status="CANCELLED";break

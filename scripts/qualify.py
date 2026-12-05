@@ -24,6 +24,7 @@ def main():
         record=json.loads((out/"solve.json").read_text(encoding="utf-8"))
         run("-m","aetherelectromagnetics.cli","plot",record["run"],"--out",str(out/"installed-plot.png"))
         run(str(root/"scripts/sbom.py"),str(out))
+        run(str(root/"fixtures/reference_em.py"),filename="independent-reference.txt")
         run("-m","pytest","-q",str(root/"tests"),"--junitxml="+str(out/"native.xml"))
         if os.environ.get("AETHER_BENCHMARK")=="1":run(str(root/"benchmarks/run.py"),str(out/"benchmarks"))
     for name in ("ffmpeg","ffprobe"):

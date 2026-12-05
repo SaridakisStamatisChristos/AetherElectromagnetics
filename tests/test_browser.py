@@ -39,6 +39,7 @@ def test_real_browser_gallery(tmp_path):
                     expect(page.locator("#status")).to_contain_text("Loaded immutable run",timeout=45000)
                     page.locator("#format").select_option("svg")
                     page.locator("#export").click()
+                    expect(page.locator("#status")).to_have_text("Export ready",timeout=15000)
                     expect(page.locator("#download")).to_be_visible(timeout=15000)
                     href=page.locator("#download").get_attribute("href");assert href
                     response=page.request.get(base+href if href.startswith("/") else href)

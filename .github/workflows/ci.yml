@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install '.[test]'
-      - run: python -m pytest -q tests/test_reference.py tests/test_workstation.py tests/test_properties.py tests/test_mutations.py --junitxml=scoped.xml
+      - run: python -m pytest -q tests/test_reference.py tests/test_workstation.py tests/test_properties.py tests/test_mutations.py tests/test_benchmark_contract.py --junitxml=scoped.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:

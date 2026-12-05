@@ -1,5 +1,5 @@
 AetherElectromagnetics
-Original source code and original synthetic examples: Apache-2.0.
+Original source code: Apache-2.0. Original synthetic gallery fixtures: CC0-1.0, as declared in each project.
 Example fields are computed educational models, not measured industrial data.
 Browser HTML/CSS/JavaScript is original; no remote assets or bundled third-party JS.
 Runtime dependencies remain under their respective licenses; installed distribution metadata and license texts are collected by the qualification script.
