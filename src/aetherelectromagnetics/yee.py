@@ -152,6 +152,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     for j in range(steps+1):
         start=clock()
         px=hx-dt/mx*gy(e); py=hy+dt/my*gx(e)
+        step_s+=clock()-start;start=clock()
         energy=.5*dx*dy*(np.sum(ep*e*e)+np.sum(mx*hx*px)+np.sum(my*hy*py))
         div=gx(mx*hx)+gy(my*hy)
         check_output(e,hx,hy,px,py,div,np.asarray(energy))

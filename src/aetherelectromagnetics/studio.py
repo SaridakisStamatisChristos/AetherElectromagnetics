@@ -2,14 +2,14 @@
 from pathlib import Path
 from importlib.resources import files
 from contextlib import asynccontextmanager
-import secrets,uuid,hmac,math
+import secrets,uuid,hmac,math,threading
 import numpy as np
 from fastapi import FastAPI,Request,HTTPException
 from fastapi.responses import FileResponse,JSONResponse,HTMLResponse,Response
 from pydantic import ValidationError
 from .models import Project,Timeline
 from .workspace import load_project,save_project,load_run
-from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study
+from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study,prescribed_force
 from .gallery import list_examples,example,additional_examples,additional_example
 from .worker import Jobs
 from .video_jobs import VideoJobs
@@ -32,7 +32,7 @@ def create_app(workspace=".",port=8772):
     root=Path(workspace).resolve();root.mkdir(parents=True,exist_ok=True)
     projects=root/"projects";projects.mkdir(exist_ok=True)
     if projects.is_symlink() or (root/".jobs").is_symlink():raise DomainError("unsafe workspace subdirectory")
-    jobs=Jobs(root);video_jobs=VideoJobs();token=secrets.token_urlsafe(32)
+    jobs=Jobs(root);video_jobs=VideoJobs();study_lock=threading.Lock();token=secrets.token_urlsafe(32)
     origin=f"http://127.0.0.1:{port}";host=f"127.0.0.1:{port}"
     @asynccontextmanager
     async def lifespan(app):
@@ -162,6 +162,9 @@ def create_app(workspace=".",port=8772):
         return compare_fields(find_run(rid),find_run(other),field,index,scale_mode)
     @app.get("/api/v1/runs/{rid}/probe")
     def sample(rid,field:str,index:int,x_m:float,y_m:float|None=None):return probe(find_run(rid),field,index,x_m,y_m)
+    @app.post("/api/v1/runs/{rid}/force")
+    def force(rid,data:dict):
+        return prescribed_force(find_run(rid),data.get("charge_C"),data.get("velocity_m_s"),data.get("x_m"),data.get("y_m"))
     @app.get("/api/v1/runs/{rid}/times")
     def times(rid):
         a=find_run(rid).arrays
@@ -188,13 +191,18 @@ def create_app(workspace=".",port=8772):
         return {"time_s":a["diagnostic_time_s"].tolist(),"series":series}
     @app.post("/api/v1/projects/{pid}/sweep")
     def sweep_project(pid,data:dict):
-        return sweep(get_project(pid),data["parameter"],data["values"],min(data.get("budget",8),8),folder(pid))
+        if not study_lock.acquire(blocking=False):raise HTTPException(409,"a study or sweep is already running")
+        try:return sweep(get_project(pid),data["parameter"],data["values"],min(data.get("budget",8),8),folder(pid))
+        finally:study_lock.release()
     @app.post("/api/v1/projects/{pid}/study")
     def study(pid,data:dict):
-        p=get_project(pid)
-        if data.get("kind")=="boundary":return boundary_sensitivity(p,data.get("point_m"),tuple(data.get("factors",[1,2,3])),folder(pid))
-        if data.get("kind")=="refinement":return {"cases":refinement_study(p,workspace=folder(pid)),"method":"manufactured three-grid continuum error"}
-        raise HTTPException(422,"unknown study")
+        if not study_lock.acquire(blocking=False):raise HTTPException(409,"a study or sweep is already running")
+        try:
+            p=get_project(pid)
+            if data.get("kind")=="boundary":return boundary_sensitivity(p,data.get("point_m"),tuple(data.get("factors",[1,2,3])),folder(pid))
+            if data.get("kind")=="refinement":return {"cases":refinement_study(p,workspace=folder(pid)),"method":"manufactured three-grid continuum error"}
+            raise HTTPException(422,"unknown study")
+        finally:study_lock.release()
     @app.post("/api/v1/runs/{rid}/exports")
     def make_export(rid,data:dict):
         r=find_run(rid);fmt=data.get("format")

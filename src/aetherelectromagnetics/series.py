@@ -22,4 +22,5 @@ def diagnostic_series(run):
     add("flux-error","Closed surface absolute error","flux_orders","quadrature order",[("flux_abs_error_C","Absolute error","C")])
     add("loop-refinement","Polygon quadrature convergence","loop_refinement_segments","segments",[("loop_refinement_relative_l2","Relative L2 error","1")])
     add("loop-far-field","Magnetic dipole approximation","loop_far_distance_m","m",[("loop_far_relative_error","Relative axis error","1")])
+    add("polarization","Analytic polarization at origin","polarization_time_s","s",[("polarization_E_u_V_m","E along u","V/m"),("polarization_E_v_V_m","E along v","V/m")])
     return result

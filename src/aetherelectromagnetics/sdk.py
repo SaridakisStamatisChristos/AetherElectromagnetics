@@ -127,5 +127,24 @@ def boundary_sensitivity(project,point_m,factors=(1,2,3),workspace="workspace"):
                 if baseline is None:baseline=v.copy()
                 row.update(B_T=v.tolist(),native_m=bx["native_m"],delta_from_baseline_T=float(np.linalg.norm(v-baseline)),energy_J_m=run.manifest["diagnostics"]["energy_J_m"],ampere=run.manifest["diagnostics"]["ampere_native"])
             rows.append(row)
+        except ResourceLimit as e:rows.append({"factor":factor,"status":"RESOURCE_LIMIT","error":str(e)})
         except (ValidationError,DomainError) as e:rows.append({"factor":factor,"status":"DOMAIN_ERROR","error":str(e)})
     return {"method":"fixed spacing and current; increasingly distant constant-A boundary; approximate center B","point_m":point.tolist(),"cases":rows}
+
+def prescribed_force(run,charge_C,velocity_m_s,x_m,y_m):
+    """Magnetic Lorentz force at a frozen sample; no particle trajectory is integrated."""
+    from .views import probe,as_run
+    from .analytic import magnetic_force
+    run=as_run(run)
+    if run.status!="OK":raise DomainError("force requires a successful frozen run")
+    if "B_T" in run.arrays:
+        v=probe(run,"B_T",0,x_m,y_m)
+        if not v["valid"]:raise DomainError("magnetic sample is masked")
+        B=v["components"];native=v["native_m"];method=v["method"]
+    elif "B_x_T" in run.arrays and "B_y_T" in run.arrays:
+        a=probe(run,"B_x_T",0,x_m,y_m);b=probe(run,"B_y_T",0,x_m,y_m)
+        if not a["valid"] or not b["valid"] or a["native_m"]!=b["native_m"]:raise DomainError("invalid or unaligned magnetic sample")
+        B=[a["value"],b["value"],0.];native=a["native_m"];method="nearest reconstructed center B; invariant z"
+    else:raise DomainError("select a magnetostatic experiment")
+    force=magnetic_force(charge_C,velocity_m_s,B)
+    return {"B_T":B,"force_N":force.tolist(),"native_m":native,"method":method,"law":"q (v cross B), magnetic contribution only"}

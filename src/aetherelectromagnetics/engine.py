@@ -179,7 +179,15 @@ def _compute(project,cancel=None,progress=None):
             a[k]=a[k].reshape((nx,ny)+a[k].shape[1:])
     a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice")
     if m.kind=="ideal_plates":a.update(parallel_plates(m.voltage_V,m.separation_m,m.area_m2,EPS0*m.eps_r));a["boundary_model"]="ideal uniform gap, no fringing; outside gap masked"
-    if m.kind=="plane_wave":a["time_s"]=m.time_s
+    if m.kind=="plane_wave":
+        a["time_s"]=m.time_s
+        # The analytic polarization at the origin over one period, in the stored u/v basis.
+        phases=np.linspace(0,2*np.pi,129)
+        amp=np.asarray(m.polarization_real)+1j*np.asarray(m.polarization_imag)
+        polarization=np.real(np.exp(-1j*phases[:,None])*amp[None,:])*(2 if m.standing else 1)
+        a.update(polarization_time_s=phases/(2*np.pi*m.frequency_Hz),
+                 polarization_E_u_V_m=polarization[:,0],polarization_E_v_V_m=polarization[:,1],
+                 polarization_reference="analytic at origin, fixed u/v basis, one period; exp(i(k.r - omega*t))")
     if m.kind=="coulomb":
         pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
         spacing=min((g.x_m[1]-g.x_m[0])/(nx-1),(g.y_m[1]-g.y_m[0])/(ny-1));step=spacing*.01

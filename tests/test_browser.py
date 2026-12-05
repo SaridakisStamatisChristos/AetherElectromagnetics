@@ -20,7 +20,7 @@ def test_real_browser_gallery(tmp_path):
             else:raise AssertionError("server failed to start")
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(headless=True)
-                page=browser.new_page(viewport={"width":1280,"height":800});external=[]
+                page=browser.new_page(viewport={"width":1280,"height":800});external=[];pageerrors=[];page.on("pageerror",lambda e:pageerrors.append(str(e)))
                 def route(r):
                     if r.request.url.startswith(base+"/"):r.continue_()
                     else:external.append(r.request.url);r.abort()
@@ -39,12 +39,14 @@ def test_real_browser_gallery(tmp_path):
                     elif kind=="uniform_b":m["field_T"][0]+=0.0001
                     elif kind in ("wire","loop"):m["current_A"]*=1.1
                     elif kind in ("plane_wave","interface"):m["frequency_Hz"]*=1.1
-                    elif kind in ("electrostatic_fv2d","magnetostatic_az2d"):m["materials"][0]["eps_r"]*=1.1
+                    elif kind=="electrostatic_fv2d":m["materials"][0]["eps_r"]*=1.1
+                    elif kind=="magnetostatic_az2d":m["materials"][0]["mu_r"]*=1.1
                     elif kind in ("yee1d","tmz2d"):m["steps"]+=1
                     else:raise AssertionError(kind)
                     page.locator("#editor").fill(json.dumps(data));page.locator("#save").click()
                     expect(page.locator("#status")).to_contain_text("Saved revision 1",timeout=15000)
                     page.locator("#reopen").click()
+                    expect(page.locator("#status")).to_have_text("Reopened revision 1",timeout=15000)
                     expect(page.locator("#revision")).to_contain_text("Revision 1")
                     assert json.loads(page.locator("#editor").input_value())["model"]==m
                     page.locator("#run").click()
@@ -62,6 +64,7 @@ def test_real_browser_gallery(tmp_path):
                 page.set_viewport_size({"width":1920,"height":1080})
                 page.screenshot(path=str(out/"studio-1920.png"))
                 assert not external,external
+                assert not pageerrors,pageerrors
                 browser.close()
         finally:
             server.terminate()

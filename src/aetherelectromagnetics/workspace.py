@@ -70,6 +70,7 @@ def _meta(name,array,model):
     kind=model["kind"];shape=list(array.shape);axes=[];offsets={}
     is_wave=kind in ("yee1d","tmz2d")
     if name.startswith("time_") or name=="diagnostic_time_s":axes=["time"];unit="s"
+    elif name.startswith("polarization_"):axes=["polarization_time"];unit="s" if name.endswith("_s") else "V/m"
     elif name=="loop_axis_z_m":axes=["axis_distance"];unit="m"
     elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
     elif name=="loop_axis_numeric_valid":axes=["axis_distance"];unit="1"
@@ -170,6 +171,7 @@ def _field_metadata(name,array,model,arrays):
         else:support["y"]="y_m"
     if "time" in axes:
         support["time"]="time_H_s" if name.startswith(("H_x_","H_y_","H_z_")) or name=="time_H_s" else "time_E_s" if name.startswith(("E_y_","E_z_","mode_probe_")) or name=="time_E_s" else "diagnostic_time_s"
+    if "polarization_time" in axes:support["polarization_time"]="polarization_time_s"
     if "axis_distance" in axes:support["axis_distance"]="loop_axis_z_m"
     if "quadrature_order" in axes:support["quadrature_order"]="flux_orders"
     if "segment_count" in axes:support["segment_count"]="loop_refinement_segments"

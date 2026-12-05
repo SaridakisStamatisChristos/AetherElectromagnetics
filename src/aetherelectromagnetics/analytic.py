@@ -142,7 +142,9 @@ def uniform_b(points_m, field_T, mu=MU0):
     return {"B_T":B,"H_A_m":B/mu,"valid":np.ones(len(p),bool)}
 
 def magnetic_force(charge_C, velocity_m_s, field_T):
-    return scalar(charge_C,"q")*np.cross(vector(velocity_m_s,"v"),vector(field_T,"B"))
+    force=scalar(charge_C,"q")*np.cross(vector(velocity_m_s,"v"),vector(field_T,"B"))
+    check_output(force)
+    return force
 
 def loop(points_m, radius_m, current_A, origin_m=(0,0,0), axis=(0,0,1), mu=MU0, segments=128, exclusion_m=0):
     p=points(points_m)-vector(origin_m,"origin")
