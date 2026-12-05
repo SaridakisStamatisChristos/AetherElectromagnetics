@@ -261,7 +261,7 @@ def _load_run(path,expected_id=None):
         if file_hash(p)!=checksum:raise DomainError("artifact hash mismatch")
     project=load_project(path.parent/"input.json")
     if str(project.project_id)!=manifest["project_id"] or project.revision!=manifest["revision"]:raise DomainError("input identity mismatch")
-    data=project.model_dump(mode="json")
+    data=project.model_dump(mode="json") if meta_version==2 else read_json(path.parent/"input.json")
     expected=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":manifest.get("environment")}))
     if meta_version==2:
         if manifest.get("semantic_input_sha256")!=digest(canonical(data)) or manifest["requested_model"]!=data["model"] or manifest["provenance"]!=data["provenance"]:raise DomainError("semantic input mismatch")
@@ -284,12 +284,13 @@ def _load_run(path,expected_id=None):
                     import math
                     if not isinstance(meta,dict) or not {"shape","dtype","axes","unit","native_offsets"}<=meta.keys():raise DomainError("incomplete array metadata")
                     if dtype.kind not in "biufc" or dtype.itemsize>16 or len(shape)>4 or list(shape)!=meta["shape"] or dtype.str!=meta["dtype"] or math.prod(shape)*dtype.itemsize+f.tell()!=info.file_size:raise DomainError("array header mismatch")
-        with np.load(archive,allow_pickle=False) as data:
-            for k in data.files:
-                a=data[k]
+        with np.load(archive,allow_pickle=False) as archive_data:
+            for k in archive_data.files:
+                a=archive_data[k]
                 a.flags.writeable=False;arrays[k]=a
         for k,a in arrays.items():
             expected_meta=_field_metadata(k,a,data["model"],arrays) if meta_version==2 else _meta(k,a,data["model"])
+            if meta_version==1 and k in ("mu_H_m","mu_x_H_m","mu_y_H_m"):expected_meta["native_offsets"]={}
             if expected_meta!=manifest["fields"][k]:raise DomainError("field metadata mismatch")
         if meta_version==2:_validate_array_values(arrays)
     elif manifest["fields"]:raise DomainError("missing array artifact")
