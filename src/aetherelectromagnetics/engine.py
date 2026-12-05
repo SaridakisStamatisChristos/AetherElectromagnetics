@@ -148,7 +148,7 @@ def evaluate_points(model,points_m):
         return a
     raise DomainError("point evaluation only available for analytic field models")
 
-def compute(project,cancel=None,progress=None):
+def _compute(project,cancel=None,progress=None):
     p=Project.model_validate(project);m=p.model
     project_estimate(p)
     if cancel is not None and cancel():return {"status":"CANCELLED","error":"cancelled before computation"}
@@ -201,3 +201,17 @@ def compute(project,cancel=None,progress=None):
                  loop_axis_exact_T=loop_axis(z,m.radius_m,m.current_A,MU0*m.mu_r))
     if m.kind=="wire":a["ampere_circulation_A"]=ampere_circle(m.current_A,1.,MU0*m.mu_r)
     return a
+
+# All entries route to existing implemented kernels; the public registry is immutable.
+from types import MappingProxyType
+METHODS=MappingProxyType({
+    "coulomb":"analytic","uniform_e":"analytic","wire":"analytic","loop":"analytic",
+    "uniform_b":"analytic","plane_wave":"analytic","interface":"analytic",
+    "electrostatic_fv2d":"fv_direct","magnetostatic_az2d":"fv_direct",
+    "yee1d":"yee_reference","tmz2d":"yee_reference",
+})
+def compute(project,cancel=None,progress=None):
+    p=Project.model_validate(project)
+    if p.model.kind not in METHODS:raise DomainError("unsupported model")
+    if p.solver.method not in ("auto",METHODS[p.model.kind]):raise DomainError("incompatible solver")
+    return _compute(p,cancel=cancel,progress=progress)

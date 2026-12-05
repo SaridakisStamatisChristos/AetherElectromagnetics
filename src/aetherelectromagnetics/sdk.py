@@ -5,7 +5,7 @@ from .resources import project_estimate
 import numpy as np
 from pydantic import ValidationError
 from .models import Project
-from .engine import compute,evaluate_points
+from .engine import compute,evaluate_points,METHODS
 from .workspace import load_project,load_run,publish,save_project
 from .validation import DomainError,ResourceLimit
 
@@ -51,7 +51,7 @@ def capabilities(workspace=None):
     return {"versions":versions,"workspace_writable":writable,"optional":{"video":{"available":bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),"reason":None if shutil.which("ffmpeg") and shutil.which("ffprobe") else "FFmpeg and ffprobe required"}} ,"backend":"reference-v0.1","python":sys.version,"platform":platform.platform(),
             "numpy":np.__version__,"scipy":scipy.__version__,"cpu":True,"ffmpeg":shutil.which("ffmpeg") is not None,
             "ffprobe":shutil.which("ffprobe") is not None,
-            "models":["coulomb","uniform_e","wire","loop","uniform_b","electrostatic_fv2d","magnetostatic_az2d","plane_wave","interface","yee1d","tmz2d"],
+            "models":list(METHODS),"methods":dict(METHODS),
             "advanced":{"pml":"UNSUPPORTED","vector_fem":"UNSUPPORTED","3d_yee":"UNSUPPORTED"}}
 
 def sweep(project,parameter_path,values,budget=16,workspace="workspace"):

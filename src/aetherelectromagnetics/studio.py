@@ -7,7 +7,7 @@ import numpy as np
 from fastapi import FastAPI,Request,HTTPException
 from fastapi.responses import FileResponse,JSONResponse,HTMLResponse,Response
 from pydantic import ValidationError
-from .models import Project
+from .models import Project,Timeline
 from .workspace import load_project,save_project,load_run
 from .sdk import validate,capabilities,sweep
 from .gallery import list_examples,example
@@ -16,6 +16,7 @@ from .video_jobs import VideoJobs
 from .figure import field_slice,probe,scale_for,make_figure,PRESETS
 from .views import available_views,preview_field,compare_fields,probe_history
 from .export import export
+from .series import diagnostic_series
 from .validation import DomainError,ResourceLimit
 
 def _uuid(s):
@@ -161,6 +162,15 @@ def create_app(workspace=".",port=8772):
     def times(rid):
         a=find_run(rid).arrays
         return {"E":a.get("time_E_s",np.array([0])).tolist(),"H":a.get("time_H_s",np.array([0])).tolist()}
+    @app.get("/api/v1/runs/{rid}/presentation")
+    def presentation(rid):return load_project(find_run(rid).path.parent/"input.json").timeline.model_dump(mode="json")
+    @app.get("/api/v1/runs/{rid}/diagnostic-series")
+    def series(rid):return [{"id":k,"label":v["label"]} for k,v in diagnostic_series(find_run(rid)).items()]
+    @app.get("/api/v1/runs/{rid}/diagnostic-series/{name}")
+    def series_data(rid,name):
+        data=diagnostic_series(find_run(rid))
+        if name not in data:raise HTTPException(404,"unknown diagnostic series")
+        return data[name]
     @app.get("/api/v1/runs/{rid}/history")
     def history(rid,field:str|None=None,x_m:float|None=None,y_m:float|None=None):
         r=find_run(rid);a=r.arrays
@@ -182,9 +192,17 @@ def create_app(workspace=".",port=8772):
         directory=r.path.parent.parent.parent/"figures";directory.mkdir(exist_ok=True)
         if directory.is_symlink():raise DomainError("unsafe figure directory")
         eid=str(uuid.uuid4());p=directory/(eid+"."+fmt)
-        if fmt in ("png","svg"):make_figure(r,data.get("preset",PRESETS[0]),p,index=data.get("index",0),field=data.get("field"),theme=data.get("theme","scientific_light"),scale=data.get("scale"))
+        if fmt in ("png","svg"):make_figure(r,data.get("preset",PRESETS[0]),p,index=data.get("index",0),field=data.get("field"),theme=data.get("theme","scientific_light"),scale=data.get("scale"),transparent=data.get("transparent",False))
         else:export(r,fmt,p)
-        return {"url":f"/api/v1/exports/{r.manifest['project_id']}/{eid}/{fmt}"}
+        url=f"/api/v1/exports/{r.manifest['project_id']}/{eid}/{fmt}"
+        return {"url":url,"manifest_url":url+"/manifest"}
+    @app.get("/api/v1/exports/{pid}/{eid}/{fmt}/manifest")
+    def download_manifest(pid,eid,fmt):
+        if fmt not in ("png","svg","npz","json","csv"):raise HTTPException(404)
+        suffix=".json" if fmt in ("png","svg") else ".manifest.json"
+        p=folder(pid)/"figures"/(_uuid(eid)+"."+fmt+suffix)
+        if not p.is_file() or p.is_symlink() or not p.resolve().is_relative_to(root):raise HTTPException(404)
+        return FileResponse(p,filename="aetherem-"+eid+"."+fmt+suffix)
     @app.get("/api/v1/exports/{pid}/{eid}/{fmt}")
     def download(pid,eid,fmt):
         if fmt not in ("png","svg","npz","json","csv"):raise HTTPException(404)
@@ -194,7 +212,9 @@ def create_app(workspace=".",port=8772):
     @app.post("/api/v1/runs/{rid}/video",status_code=202)
     def start_video(rid,data:dict):
         r=find_run(rid)
-        return video_jobs.start(r,data.get("field"),r.path.parent.parent.parent/"figures")
+        defaults=load_project(r.path.parent/"input.json").timeline.model_dump()
+        settings=Timeline.model_validate({**defaults,**{k:data[k] for k in ("fps","seconds") if k in data}})
+        return video_jobs.start(r,data.get("field"),r.path.parent.parent.parent/"figures",settings.fps,settings.seconds)
     @app.get("/api/v1/video-jobs/{eid}")
     def video_status(eid):
         try:return video_jobs.get(_uuid(eid))

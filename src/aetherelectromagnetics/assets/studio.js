@@ -9,7 +9,7 @@ async function api(path,method="GET",body){
   if(!r.ok)throw Error(value.error||value.detail||"HTTP "+r.status);
   return value;
 }
-function bind(id,fn){$(id).addEventListener("click",()=>Promise.resolve(fn()).catch(e=>status(e.message)));}
+function bind(id,fn){$(id).addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>status(e.message)));}
 function options(el,items){el.replaceChildren();for(const [v,label] of items){const o=document.createElement("option");o.value=v;o.textContent=label;el.append(o);}}
 function structured(p){
   const root=$("structured");root.replaceChildren();
@@ -19,21 +19,21 @@ function structured(p){
     if(path.length>7||["kind","id","unit"].includes(key))return;
     const label=document.createElement("label");label.textContent=String(key).replaceAll("_"," ");const input=document.createElement("input");input.setAttribute("aria-label",path.join("."));
     input.type=typeof value==="number"?"number":typeof value==="boolean"?"checkbox":"text";if(input.type==="number")input.step="any";if(input.type==="checkbox")input.checked=value;else input.value=value;
-    input.addEventListener("change",()=>{try{const data=edited();let node=data;for(const k of path.slice(0,-1))node=node[k];const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(typeof v==="number"&&!Number.isFinite(v))throw Error("Finite numeric value required");node[key]=v;$("editor").value=JSON.stringify(data,null,2);dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";}catch(e){status(e.message);}});
+    input.addEventListener("change",()=>{try{const data=edited();let node=data;for(const k of path.slice(0,-1))node=node[k];const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(typeof v==="number"&&(input.value.trim()===""||!Number.isFinite(v)))throw Error("Finite numeric value required");node[key]=v;$("editor").value=JSON.stringify(data,null,2);dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";}catch(e){status(e.message);}});
     label.append(input);parent.append(label);
   }
-  render(p.model,["model"],root);
+  render(p.model,["model"],root);render(p.timeline,["timeline"],root);render(p.view,["view"],root);
 }
 function updateProject(p){project=p;$("editor").value=JSON.stringify(p,null,2);structured(p);$("title").textContent=p.title;$("revision").textContent="Revision "+p.revision+" • "+p.model.kind;dirty=false;$("stale").textContent=runId?"Selected run may belong to another revision":"";}
 function edited(){try{return JSON.parse($("editor").value);}catch(e){throw Error("Invalid JSON: "+e.message);}}
 async function refresh(){const p=await api("/projects");options($("projects"),p.map(x=>[x.id,x.title+" · r"+x.revision]));if(project)$("projects").value=project.project_id;if(project){const runs=await api("/projects/"+project.project_id+"/runs");options($("runs"),runs.map(x=>[x.id,x.status+" · r"+x.revision+" · "+x.id.slice(0,8)]));options($("comparison"),runs.map(x=>[x.id,x.status+" · r"+x.revision+" · "+x.id.slice(0,8)]));}}
 async function save(){const p=edited();if(!project)throw Error("Select an experiment");if(p.project_id!==project.project_id)throw Error("Project identity cannot be edited");const exists=(await api("/projects")).some(x=>x.id===p.project_id);const v=await api(exists?"/projects/"+p.project_id:"/projects",exists?"PUT":"POST",p);updateProject(v);await refresh();status("Saved revision "+v.revision);return v;}
 async function newProject(){const name=$("gallery").value;if(!name)throw Error("Choose a gallery example");updateProject(await api("/examples/"+name));await save();}
-async function load(id){if(!id)throw Error("Select a frozen run");runId=id;compareId=null;manifest=await api("/runs/"+id);const tt=await api("/runs/"+id+"/times");times=tt.E;
+async function load(id){pausePlayback();$("download").hidden=true;$("downloadMeta").hidden=true;if(!id)throw Error("Select a frozen run");runId=id;compareId=null;manifest=await api("/runs/"+id);const tt=await api("/runs/"+id+"/times");times=tt.E;const config=await api("/runs/"+id+"/presentation");$("videoFps").value=config.fps;$("videoSeconds").value=config.seconds;
   const fields=await api("/runs/"+id+"/views");options($("field"),fields.map(s=>[s.name,s.name+" ["+s.unit+"]"+(s.kind.startsWith("approximate")?" ≈":"")]));
   $("diagnostics").textContent=JSON.stringify(manifest.diagnostics,null,2);$("subtitle").textContent=manifest.status+" • Frozen revision "+manifest.revision+" • "+manifest.backend;
   $("time").max=String(times.length-1);$("time").value="0";$("stale").textContent=dirty||!project||manifest.revision!==project.revision||manifest.project_id!==project.project_id?"Frozen result differs from edited project":"";
-  $("canvas2").hidden=true;if(fields.length)await draw();paintHistory(await api("/runs/"+id+"/history"));status("Loaded immutable run "+id.slice(0,8));}
+  $("canvas2").hidden=true;if(fields.length)await draw();paintHistory(await api("/runs/"+id+"/history"));const charts=await api("/runs/"+id+"/diagnostic-series");options($("diagnosticChoice"),charts.map(x=>[x.id,x.label]));await diagnosticDraw();status("Loaded immutable run "+id.slice(0,8));}
 function rgb(r,g,b){return "rgb("+Math.round(r)+","+Math.round(g)+","+Math.round(b)+")";}
 function palette(t,stops){const p=Math.max(0,Math.min(1,t))*(stops.length-1),i=Math.min(stops.length-2,Math.floor(p)),a=p-i;return rgb(...stops[i].map((v,j)=>v+(stops[i+1][j]-v)*a));}
 function color(v,lo,hi){if(v===null)return "#a3a9b0";const t=(v-lo)/(hi-lo);
@@ -42,7 +42,7 @@ function color(v,lo,hi){if(v===null)return "#a3a9b0";const t=(v-lo)/(hi-lo);
 function edges(values,lo,hi){return [lo,...values.slice(1).map((v,i)=>(v+values[i])/2),hi];}
 function contourSegments(data,levels){const x=data.x_m,y=data.y_m,z=data.values,result=[];
   for(const level of levels)for(let i=0;i<x.length-1;i++)for(let j=0;j<y.length-1;j++){
-    const corners=[[x[i],y[j],z[i][j]],[x[i+1],y[j],z[i+1][j]],[x[i+1],y[j+1],z[i+1][j+1]],[x[i],y[j+1],z[i][j+1]];if(corners.some(p=>p[2]===null))continue;
+    const corners=[[x[i],y[j],z[i][j]],[x[i+1],y[j],z[i+1][j]],[x[i+1],y[j+1],z[i+1][j+1]],[x[i],y[j+1],z[i][j+1]]];if(corners.some(p=>p[2]===null))continue;
     const points=[];for(let k=0;k<4;k++){const a=corners[k],b=corners[(k+1)%4];if((a[2]<level)===(b[2]<level))continue;const t=(level-a[2])/(b[2]-a[2]);points.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
     if(points.length===2)result.push(points);else if(points.length===4){const center=corners.reduce((s,p)=>s+p[2],0)/4;if((center<level)===(corners[0][2]<level))result.push([points[0],points[1]],[points[2],points[3]]);else result.push([points[0],points[3]],[points[1],points[2]]);}
   }return result;
@@ -93,10 +93,10 @@ function paintHistory(data){
   const c=$("history").getContext("2d"),W=$("history").width,H=$("history").height;
   c.fillStyle="#fff";c.fillRect(0,0,W,H);c.font="12px system-ui";c.fillStyle="#172b42";
   if(!data.series.length||data.time_s.length<2){c.fillText("No time-dependent diagnostics for this result.",20,30);return;}
-  const t=data.time_s,vals=data.series.flatMap(s=>s.values.filter(x=>x!==null)),lo=Math.min(...vals),hi=Math.max(...vals);const a=65,b=38,w=W-100,h=H-90;
+  const t=data.time_s,vals=data.series.flatMap(s=>s.values.filter(x=>x!==null));if(!vals.length)return;let lo=Infinity,hi=-Infinity;for(const v of vals){lo=Math.min(lo,v);hi=Math.max(hi,v);}const a=65,b=38,w=W-100,h=H-90;
   c.strokeStyle="#98a5b4";c.strokeRect(a,b,w,h);const colors=["#137ca2","#b05c22","#488846"];
   for(let n=0;n<data.series.length;n++){const s=data.series[n];c.strokeStyle=colors[n%3];c.lineWidth=2;c.beginPath();let started=false;s.values.forEach((v,i)=>{if(v===null){started=false;return;}const x=a+w*(t[i]-t[0])/(t[t.length-1]-t[0]),y=b+h*(1-(v-lo)/(hi-lo||1));if(!started)c.moveTo(x,y);else c.lineTo(x,y);started=true;});c.stroke();c.fillStyle=colors[n%3];c.fillText(s.label+" ["+s.unit+"]",a+n*210,20);}
-  c.fillStyle="#172b42";c.fillText(hi.toExponential(2),2,b+10);c.fillText(lo.toExponential(2),2,b+h);c.fillText(t[0].toExponential(2),a,b+h+20);c.fillText(t[t.length-1].toExponential(2)+" s",a+w-80,b+h+20);
+  c.fillStyle="#172b42";c.fillText(hi.toExponential(2),2,b+10);c.fillText(lo.toExponential(2),2,b+h);c.fillText(t[0].toExponential(2),a,b+h+20);c.fillText(t[t.length-1].toExponential(2)+" "+(data.x_unit||"s"),a+w-95,b+h+20);
 }
 async function draw(){if(!runId||!$("field").value)return;const generation=++activeGeneration,field=$("field").value,index=Number($("time").value),mode=$("scaleMode").value;
   let a,b=null,scale,comparison=null;const q=new URLSearchParams({field,index:String(index),scale_mode:mode});
@@ -106,7 +106,7 @@ async function draw(){if(!runId||!$("field").value)return;const generation=++act
   $("timeLabel").textContent=a.time_s===null?"Static":index+" • "+a.time_s.toExponential(5)+" s";
   $("viewInfo").textContent=a.value_kind+" • "+mode+" range ["+scale.map(v=>v.toExponential(3)).join(", ")+"] "+a.unit+" • native "+a.native_shape.join("×")+" • "+a.render_method+(a.dt_s?" • dt "+a.dt_s.toExponential(3)+" s • CFL "+a.cfl_ratio.toFixed(3):"")+(comparison&&comparison.time_difference_s!==null?" • comparison index "+comparison.right_index+" • Δt "+comparison.time_difference_s.toExponential(3)+" s":"")+(b?" • common scale":" • clipped "+a.clipped_native_count);
 }
-async function startRun(){if(dirty)await save();if(!project)throw Error("No saved project");if(jobId)throw Error("A job is already active");let j=await api("/projects/"+project.project_id+"/runs","POST");jobId=j.job_id;$("cancel").disabled=false;$("run").disabled=true;
+async function startRun(){if(!project)throw Error("No saved project");const checked=await api("/projects/"+project.project_id+"/validate","POST",edited());if(checked.status!=="OK"){$("validation").textContent=JSON.stringify(checked.issues,null,2);throw Error(checked.error);}if(dirty)await save();if(jobId)throw Error("A job is already active");let j=await api("/projects/"+project.project_id+"/runs","POST");jobId=j.job_id;$("cancel").disabled=false;$("run").disabled=true;
   const current=jobId;
   async function poll(){try{const v=await api("/jobs/"+current);status(v.status+(v.total?" "+v.completed+"/"+v.total:""));if(["QUEUED","RUNNING","CANCELLING"].includes(v.status)){setTimeout(poll,250);return;}
       jobId=null;$("cancel").disabled=true;$("run").disabled=false;await refresh();if(v.run_id)await load(v.run_id);
@@ -120,17 +120,31 @@ bind("loadrun",()=>load($("runs").value));bind("compare",async()=>{compareId=$("
 bind("probe",async()=>{if(!runId)throw Error("Run an experiment first");const q=new URLSearchParams({field:$("field").value,index:$("time").value,x_m:$("px").value,y_m:$("py").value});const v=await api("/runs/"+runId+"/probe?"+q);$("probeResult").textContent=JSON.stringify(v);if(times.length>1)paintHistory(await api("/runs/"+runId+"/history?"+q));});
 bind("export",async()=>{if(!runId)throw Error("No frozen result");
   if($("format").value==="mp4"){
-    if(videoId)throw Error("A video export is already active");const j=await api("/runs/"+runId+"/video","POST",{field:$("field").value});videoId=j.id;$("videoCancel").disabled=false;
-    const id=videoId;async function poll(){try{const v=await api("/video-jobs/"+id);status("Video: "+v.status);if(["RENDERING","ENCODING","CANCELLING"].includes(v.status)){setTimeout(poll,500);return;}videoId=null;$("videoCancel").disabled=true;if(v.url){$("download").href=v.url;$("download").hidden=false;}}catch(e){videoId=null;$("videoCancel").disabled=true;status(e.message);}}await poll();return;
+    if(videoId)throw Error("A video export is already active");$("download").hidden=true;$("downloadMeta").hidden=true;const j=await api("/runs/"+runId+"/video","POST",{field:$("field").value,fps:Number($("videoFps").value),seconds:Number($("videoSeconds").value)});videoId=j.id;$("videoCancel").disabled=false;
+    const id=videoId;async function poll(){try{const v=await api("/video-jobs/"+id);status("Video: "+v.status);if(["RENDERING","ENCODING","CANCELLING"].includes(v.status)){setTimeout(poll,500);return;}videoId=null;$("videoCancel").disabled=true;if(v.url){$("download").href=v.url;$("download").hidden=false;}if(v.manifest_url){$("downloadMeta").href=v.manifest_url;$("downloadMeta").hidden=false;}}catch(e){videoId=null;$("videoCancel").disabled=true;status(e.message);}}await poll();return;
   }
-  const r=await api("/runs/"+runId+"/exports","POST",{format:$("format").value,preset:$("preset").value,field:$("field").value,index:Number($("time").value),theme:$("figureTheme").value,scale:activeScale});$("download").href=r.url;$("download").hidden=false;status("Export ready");});
+  const r=await api("/runs/"+runId+"/exports","POST",{format:$("format").value,preset:$("preset").value,field:$("field").value,index:Number($("time").value),theme:$("figureTheme").value,scale:activeScale,transparent:$("transparent").checked});$("download").href=r.url;$("download").hidden=false;$("downloadMeta").href=r.manifest_url;$("downloadMeta").hidden=false;status("Export ready");});
 bind("videoCancel",async()=>{if(videoId)status("Video: "+(await api("/video-jobs/"+videoId+"/cancel","POST")).status);});
-bind("sweep",async()=>{if(!project)throw Error("No project");if(dirty)await save();const v=await api("/projects/"+project.project_id+"/sweep","POST",{parameter:$("parameter").value,values:JSON.parse($("values").value),budget:8});$("sweepResult").textContent=JSON.stringify(v,null,2);await refresh();});
+bind("sweep",async()=>{if(!project)throw Error("No project");if(dirty)await save();const v=await api("/projects/"+project.project_id+"/sweep","POST",{parameter:$("parameter").value,values:JSON.parse($("values").value),budget:8});$("sweepResult").textContent=JSON.stringify(v,null,2);await refresh();const ok=v.filter(x=>x.status==="OK");if(ok.length){$("runs").value=ok[0].run_id;await load(ok[0].run_id);if(ok.length>1){$("comparison").value=ok[1].run_id;compareId=ok[1].run_id;await draw();}}});
 bind("theme",async()=>{document.body.classList.toggle("dark");if(runId)await draw();});
 bind("step",async()=>{$("time").value=String((Number($("time").value)+1)%times.length);await draw();});
-bind("play",()=>{if(timer){clearInterval(timer);timer=null;$("play").textContent="Play";}else{timer=setInterval(()=>{$("time").value=String((Number($("time").value)+1)%times.length);draw().catch(e=>status(e.message));},200);$("play").textContent="Pause";}});
+function stopPlayback(){if(timer){clearTimeout(timer);timer=null;}$("play").textContent="Play";}
+let playing=false;
+function pausePlayback(){playing=false;stopPlayback();}
+bind("play",()=>{if(playing){pausePlayback();return;}if(times.length<2)throw Error("Static result has no timeline");playing=true;$("play").textContent="Pause";
+  async function tick(){if(!playing)return;$("time").value=String((Number($("time").value)+1)%times.length);try{await draw();}catch(e){pausePlayback();status(e.message);return;}if(playing)timer=setTimeout(tick,1000/Number($("playFps").value));}
+  timer=setTimeout(tick,0);
+});
+async function diagnosticDraw(){if(!runId||!$("diagnosticChoice").value)return;paintHistory(await api("/runs/"+runId+"/diagnostic-series/"+$("diagnosticChoice").value));}
+$("diagnosticChoice").addEventListener("change",()=>diagnosticDraw().catch(e=>status(e.message)));
+$("sweepPreset").addEventListener("change",()=>{try{const v=$("sweepPreset").value;const m=edited().model;
+ if(v==="eps"){if(m.materials?.length){$("parameter").value="model.materials.0.eps_r";}else if(m.material){$("parameter").value="model.material.eps_r";}else if("eps_r" in m){$("parameter").value="model.eps_r";}else throw Error("No permittivity parameter in this model");$("values").value="[1,2,4]";}
+ if(v==="grid"){if(!m.domain)throw Error("Select a scalar FV project");$("parameter").value="model.domain.cells";const [x,y]=m.domain.cells;$("values").value=JSON.stringify([[x,y],[2*x,2*y],[4*x,4*y]]);}
+ if(v==="frequency"){if(!("frequency_Hz" in m))throw Error("Select an analytic wave or interface");$("parameter").value="model.frequency_Hz";$("values").value=JSON.stringify([m.frequency_Hz/2,m.frequency_Hz,m.frequency_Hz*2]);}
+}catch(e){status(e.message);}});
 for(const id of ["scaleMode","arrowMode","showGrid","showContours","showGeometry"])$(id).addEventListener("change",()=>draw().catch(e=>status(e.message)));
 $("canvas").addEventListener("click",event=>{if(!viewTransform)return;const v=viewTransform,rect=$("canvas").getBoundingClientRect(),x=(event.clientX-rect.left)*$("canvas").width/rect.width,y=(event.clientY-rect.top)*$("canvas").height/rect.height;if(x<v.left||x>v.left+v.w||y<v.top||y>v.top+v.h)return;$("px").value=String(v.xlo+(x-v.left)/v.w*(v.xhi-v.xlo));if(v.ylo!==null)$("py").value=String(v.yhi-(y-v.top)/v.h*(v.yhi-v.ylo));status("Probe coordinates set; sample nearest explicitly");});
 $("time").addEventListener("input",()=>draw().catch(e=>status(e.message)));$("field").addEventListener("change",()=>draw().catch(e=>status(e.message)));
+$("canvas").tabIndex=0;$("canvas").addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();$("time").value=String(Math.max(0,Math.min(times.length-1,Number($("time").value)+(e.key==="ArrowRight"?1:-1))));draw().catch(x=>status(x.message));}});
 $("editor").addEventListener("input",()=>{dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";});
 (async()=>{token=(await api("/session")).token;const g=await api("/examples");options($("gallery"),g.map(x=>[x,x]));await refresh();status("Local session ready • choose an experiment");})().catch(e=>status(e.message));
