@@ -64,7 +64,10 @@ def external_forces(positions_m, charges_C, eps=EPS0):
     for i in range(len(p)):
         keep=np.arange(len(p))!=i
         f=coulomb(p[i:i+1],p[keep],q[keep],eps)
-        result.append(q[i]*f["E_V_m"][0])
+        with np.errstate(over="raise",invalid="ignore"):
+            value=q[i]*f["E_V_m"][0]
+        if f["valid"][0]:check_output(value)
+        result.append(value)
     return np.asarray(result,dtype=float).reshape(-1,3)
 
 def sphere_flux(center_m, radius_m, positions_m, charges_C, eps=EPS0, order=64):
@@ -80,13 +83,24 @@ def sphere_flux(center_m, radius_m, positions_m, charges_C, eps=EPS0, order=64):
     d=coulomb(center+radius*u.reshape(-1,3),pos,charges_C,eps)["D_C_m2"].reshape(u.shape)
     return float(radius**2*np.pi/n*np.sum(w[:,None]*np.sum(d*u,axis=2)))
 
-def fieldline(evaluate, seed_m, bounds_m, step_m, steps=1000, min_field=0.0):
+def fieldline(evaluate, seed_m, bounds_m, step_m, steps=1000, min_field=0.0, exclusion_spheres=None):
     x=vector(seed_m,"seed"); bounds=finite(bounds_m,"bounds")
     h=scalar(step_m,"step",positive=True); floor=scalar(min_field,"min_field",nonnegative=True)
     n=integer(steps,"steps",1,10000)
     if bounds.shape!=(2,3) or np.any(bounds[0]>=bounds[1]):
         raise DomainError("bounds must be lower/upper vectors")
     path=[]
+    centers,radii=(None,None) if exclusion_spheres is None else exclusion_spheres
+    if centers is not None:
+        centers=points(centers);radii=finite(radii,"exclusion radii")
+        if radii.shape!=(len(centers),) or np.any(radii<0):raise DomainError("invalid exclusion spheres")
+    def crosses(a,b):
+        if centers is None:return False
+        direction=b-a;length2=float(direction@direction)
+        if length2==0:return False
+        t=np.clip((centers-a)@direction/length2,0,1)
+        dist=np.hypot.reduce(centers-a-t[:,None]*direction,axis=1)
+        return bool(np.any(dist<=radii))
     for _ in range(n):
         if np.any(x<bounds[0]) or np.any(x>bounds[1]): return np.array(path),"boundary"
         a=evaluate(x[None,:])
@@ -97,12 +111,16 @@ def fieldline(evaluate, seed_m, bounds_m, step_m, steps=1000, min_field=0.0):
         if norm<=floor: return np.array(path),"low_field"
         mid=x+0.5*h*v/norm
         if np.any(mid<bounds[0]) or np.any(mid>bounds[1]): return np.array(path),"boundary"
+        if crosses(x,mid):return np.array(path),"mask"
         a=evaluate(mid[None,:])
         if not a["valid"][0]: return np.array(path),"mask"
         v=a["E_V_m"][0]; norm=np.hypot.reduce(v)
         check_output(v,np.asarray(norm))
         if norm<=floor: return np.array(path),"low_field"
-        x=x+h*v/norm
+        nxt=x+h*v/norm
+        if crosses(x,nxt):return np.array(path),"mask"
+        if not evaluate(nxt[None,:])["valid"][0]:return np.array(path),"mask"
+        x=nxt
     return np.array(path),"budget"
 
 def wire(points_m, current_A, origin_m=(0,0,0), axis=(0,0,1), mu=MU0, exclusion_m=0):

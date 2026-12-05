@@ -112,7 +112,7 @@ async function startRun(){if(!project)throw Error("No saved project");const chec
       jobId=null;$("cancel").disabled=true;$("run").disabled=false;await refresh();if(v.run_id)await load(v.run_id);
     }catch(e){jobId=null;$("run").disabled=false;$("cancel").disabled=true;status(e.message);}}
   await poll();}
-bind("new",newProject);bind("save",save);bind("duplicate",async()=>{const p=edited();p.project_id=crypto.randomUUID();p.revision=0;p.title+=" (copy)";updateProject(p);await save();});
+bind("new",newProject);bind("extraNew",async()=>{updateProject(await api("/additional-examples/"+$("extraGallery").value));await save();});bind("save",save);bind("duplicate",async()=>{const p=edited();p.project_id=crypto.randomUUID();p.revision=0;p.title+=" (copy)";updateProject(p);await save();});
 bind("validate",async()=>{const p=edited();const r=await api("/projects/"+p.project_id+"/validate","POST",p);$("validation").textContent=r.status==="OK"?JSON.stringify({realized:r.realized,budget:r.budget},null,2):JSON.stringify(r.issues,null,2);status(r.status==="OK"?"Project validated":r.error);});
 bind("reopen",async()=>{updateProject(await api("/projects/"+$("projects").value));await refresh();});
 bind("run",startRun);bind("cancel",async()=>{if(jobId)status((await api("/jobs/"+jobId+"/cancel","POST")).status);});
@@ -147,4 +147,4 @@ $("canvas").addEventListener("click",event=>{if(!viewTransform)return;const v=vi
 $("time").addEventListener("input",()=>draw().catch(e=>status(e.message)));$("field").addEventListener("change",()=>draw().catch(e=>status(e.message)));
 $("canvas").tabIndex=0;$("canvas").addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();$("time").value=String(Math.max(0,Math.min(times.length-1,Number($("time").value)+(e.key==="ArrowRight"?1:-1))));draw().catch(x=>status(x.message));}});
 $("editor").addEventListener("input",()=>{dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";});
-(async()=>{token=(await api("/session")).token;const g=await api("/examples");options($("gallery"),g.map(x=>[x,x]));await refresh();status("Local session ready • choose an experiment");})().catch(e=>status(e.message));
+(async()=>{token=(await api("/session")).token;const g=await api("/examples");options($("gallery"),g.map(x=>[x,x]));const extras=await api("/additional-examples");options($("extraGallery"),extras.map(x=>[x,x]));await refresh();status("Local session ready • choose an experiment");})().catch(e=>status(e.message));

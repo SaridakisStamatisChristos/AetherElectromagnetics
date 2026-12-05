@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from .models import Project,Timeline
 from .workspace import load_project,save_project,load_run
 from .sdk import validate,capabilities,sweep
-from .gallery import list_examples,example
+from .gallery import list_examples,example,additional_examples,additional_example
 from .worker import Jobs
 from .video_jobs import VideoJobs
 from .figure import field_slice,probe,scale_for,make_figure,PRESETS
@@ -91,6 +91,10 @@ def create_app(workspace=".",port=8772):
     def caps():return capabilities()
     @app.get("/api/v1/examples")
     def examples():return list_examples()
+    @app.get("/api/v1/additional-examples")
+    def extras():return additional_examples()
+    @app.get("/api/v1/additional-examples/{name}")
+    def extra(name):return additional_example(name).model_dump(mode="json")
     @app.get("/api/v1/examples/{name}")
     def template(name):return example(name).model_dump(mode="json")
     @app.get("/api/v1/projects")

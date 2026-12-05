@@ -5,3 +5,5 @@ Predecessor 2193e37b: all four native lanes failed on browser gallery startup; 1
 Production batches: client initialization and sync error handling; validated run preflight; native diagnostic series and selector; editable timeline and export settings; export provenance downloads; bounded experiment sweep presets and frozen comparison; method capability registry; two editable video recipes.
 
 Hard gates remain open until candidate execution. Original handoff and G–L remain unmodified. No merge or release implied.
+
+Scoped f9443f8 run 47557298561: 120 passed, 2 failed. Cause: local import in CLI frames branch shadowed module-level load_project for other commands; remove duplicate local import and reverify CLI. New scientific batch: explicit ideal-plate model, additional uniform magnetic template, bounded finite-difference comparator, loop convergence and far-field charts, exclusion-sphere segment intersection, passive collocated energy from averaged native quadratic densities, PEC discrete mode range. No scientific tolerance relaxed.

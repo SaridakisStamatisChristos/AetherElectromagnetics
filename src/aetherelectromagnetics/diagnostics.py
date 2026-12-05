@@ -26,14 +26,14 @@ def flux_convergence(center_m, radius_m, positions_m, charges_C, eps=EPS0, order
     return {"orders":n,"flux_C":flux,"enclosed_charge_C":exact,"abs_error_C":abs(flux-exact),
             "quadrature":"Gauss-Legendre cos(theta), periodic azimuth, outward D normal"}
 
-def fieldline_bundle(evaluate,seeds_m,bounds_m,step_m,steps=1000,min_field=0.):
+def fieldline_bundle(evaluate,seeds_m,bounds_m,step_m,steps=1000,min_field=0.,exclusion_spheres=None):
     seeds=finite(seeds_m,"seeds")
     if seeds.ndim!=2 or seeds.shape[1]!=3 or len(seeds)>128:raise DomainError("expected at most 128 three-component seeds")
     steps=integer(steps,"steps",1,10000)
     if steps*len(seeds)>100000:raise DomainError("field-line sample budget")
     paths=[];offsets=[0];reasons=[]
     for seed in seeds:
-        path,reason=fieldline(evaluate,seed,bounds_m,step_m,steps,min_field)
+        path,reason=fieldline(evaluate,seed,bounds_m,step_m,steps,min_field,exclusion_spheres)
         path=np.asarray(path,dtype=float).reshape(-1,3)
         paths.append(path);offsets.append(offsets[-1]+len(path));reasons.append(reason)
     return {"vertices_m":np.concatenate(paths) if paths else np.empty((0,3)),
@@ -95,12 +95,11 @@ def physical_wave_snapshot(run,index):
         derivative=(np.roll(e,-1)-e)/dx if periodic else np.diff(e)/dx
         hp=hm-dt/mu*derivative
         h=_center_edges(.5*(hm+hp),0,periodic)
-        mb=_center_edges(mu,0,periodic)
         # Interpolate B and H independently, not mu times interpolated H.
         b=_center_edges(mu*.5*(hm+hp),0,periodic)
-        return {"E_y_V_m":e.copy(),"H_z_A_m":h,"B_z_T":b,"energy_density_J_m3":.5*(ep*e*e+b*h),
+        return {"E_y_V_m":e.copy(),"H_z_A_m":h,"B_z_T":b,"energy_density_J_m3":.5*(ep*e*e+_center_edges(mu*(.5*(hm+hp))**2,0,periodic)),
                 "S_x_W_m2":e*h,"x_m":a["x_E_m"].copy(),"time_s":float(a["time_E_s"][index]),
-                "method":"approximate time and spatial collocation; PEC one-sided H"}
+                "method":"approximate time and spatial collocation; native quadratic magnetic energy averaged; PEC one-sided H"}
     if "E_z_V_m" in a:
         e=a["E_z_V_m"][index];hx=a["H_x_A_m"][index];hy=a["H_y_A_m"][index]
         mx=a["mu_x_H_m"];my=a["mu_y_H_m"]
@@ -110,7 +109,7 @@ def physical_wave_snapshot(run,index):
         hxc=_center_edges(hx0,1);hyc=_center_edges(hy0,0)
         bx=_center_edges(mx*hx0,1);by=_center_edges(my*hy0,0)
         return {"E_z_V_m":e.copy(),"H_x_A_m":hxc,"H_y_A_m":hyc,"B_x_T":bx,"B_y_T":by,
-                "energy_density_J_m3":.5*(ep*e*e+bx*hxc+by*hyc),"S_x_W_m2":-e*hyc,"S_y_W_m2":e*hxc,
+                "energy_density_J_m3":.5*(ep*e*e+_center_edges(mx*hx0**2,1)+_center_edges(my*hy0**2,0)),"S_x_W_m2":-e*hyc,"S_y_W_m2":e*hxc,
                 "x_m":a["x_E_m"].copy(),"y_m":a["y_E_m"].copy(),"time_s":float(a["time_E_s"][index]),
                 "method":"approximate time and spatial collocation; PEC one-sided H"}
     raise DomainError("physical wave snapshot requires a native Yee run")

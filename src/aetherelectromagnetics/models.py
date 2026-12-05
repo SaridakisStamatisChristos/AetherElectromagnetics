@@ -170,6 +170,17 @@ class UniformEModel(Frozen):
     reference_V:Real=0.
     eps_r:Positive=1.
     field_lines:FieldLines|None=None
+class PlatesModel(Frozen):
+    kind:Literal["ideal_plates"]="ideal_plates"
+    grid:SampleGrid=SampleGrid(x_m=(0.,.02),y_m=(-.02,.02))
+    voltage_V:Real=10.
+    separation_m:Positive=.02
+    area_m2:Positive=.01
+    eps_r:Positive=1.
+    @model_validator(mode="after")
+    def gap(self):
+        if self.grid.x_m[1]<=0 or self.grid.x_m[0]>=self.separation_m:raise ValueError("sample grid must intersect ideal plate gap")
+        return self
 class WireModel(Frozen):
     kind:Literal["wire"]="wire"
     grid:SampleGrid=SampleGrid()
@@ -270,7 +281,7 @@ class Wave1D(WaveBase):
     @model_validator(mode="after")
     def check(self):
         if self.boundary=="pec" and self.initial_E_V_m!=0:raise ValueError("PEC uniform initial E must be zero")
-        if self.mode and (self.mode>(self.intervals-1)//2 or self.material.sigma_S_m or self.regions):raise ValueError("invalid lossless mode")
+        if self.mode and (self.mode>(self.intervals-1 if self.boundary=="pec" else (self.intervals-1)//2) or self.material.sigma_S_m or self.regions):raise ValueError("invalid lossless mode")
         ids=[self.material.id]+[m.id for m in self.materials]
         if len(set(ids))!=len(ids):raise ValueError("duplicate material")
         if len({r.id for r in self.regions})!=len(self.regions):raise ValueError("duplicate material region")
@@ -310,7 +321,7 @@ class Wave2D(WaveBase):
         wave_budget(self.length_m,self.intervals,self.steps,self.stride,[self.material,*self.materials],self.safety,self.dt_s,2)
         return self
 
-Model=Annotated[ScalarModel|CoulombModel|UniformEModel|WireModel|LoopModel|UniformBModel|PlaneModel|InterfaceModel|Wave1D|Wave2D,Field(discriminator="kind")]
+Model=Annotated[ScalarModel|CoulombModel|UniformEModel|PlatesModel|WireModel|LoopModel|UniformBModel|PlaneModel|InterfaceModel|Wave1D|Wave2D,Field(discriminator="kind")]
 class Solver(Frozen):
     method:Literal["auto","fv_direct","analytic","yee_reference"]="auto"
     dtype:Literal["float64"]="float64"

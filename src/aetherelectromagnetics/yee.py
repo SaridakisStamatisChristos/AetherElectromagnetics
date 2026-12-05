@@ -63,7 +63,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         return result
     e=native(E0,es,"E0")
     if mode is not None:
-        kindex=integer(mode,"mode",1,max(1,(n-1)//2))
+        kindex=integer(mode,"mode",1,n-1 if boundary=="pec" else max(1,(n-1)//2))
         if not (np.all(ep==ep[0]) and np.all(m==m[0]) and np.all(sig==0)): raise DomainError("mode requires homogeneous lossless medium")
         if Hminus is not None: raise DomainError("mode and explicit Hminus are exclusive")
         k=(2 if boundary=="periodic" else 1)*np.pi*kindex/length_m

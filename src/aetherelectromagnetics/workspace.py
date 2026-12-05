@@ -73,6 +73,8 @@ def _meta(name,array,model):
     elif name=="loop_axis_z_m":axes=["axis_distance"];unit="m"
     elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
     elif name=="loop_axis_numeric_valid":axes=["axis_distance"];unit="1"
+    elif name in ("loop_refinement_segments","loop_refinement_relative_l2"):axes=["segment_count"];unit="1"
+    elif name in ("loop_far_distance_m","loop_far_relative_error"):axes=["far_distance"];unit="m" if name.endswith("_m") else "1"
     elif name=="external_force_N":axes=["source","component"];unit="N"
     elif name=="external_force_valid":axes=["source"];unit="1"
     elif name=="fieldline_vertices_m":axes=["vertex","component"];unit="m"
@@ -170,6 +172,8 @@ def _field_metadata(name,array,model,arrays):
         support["time"]="time_H_s" if name.startswith(("H_x_","H_y_","H_z_")) or name=="time_H_s" else "time_E_s" if name.startswith(("E_y_","E_z_","mode_probe_")) or name=="time_E_s" else "diagnostic_time_s"
     if "axis_distance" in axes:support["axis_distance"]="loop_axis_z_m"
     if "quadrature_order" in axes:support["quadrature_order"]="flux_orders"
+    if "segment_count" in axes:support["segment_count"]="loop_refinement_segments"
+    if "far_distance" in axes:support["far_distance"]="loop_far_distance_m"
     # Coordinate arrays are independent values; reference native placement for
     # dependent fields only. Static face coordinates derive from cell centers.
     support={k:v for k,v in support.items() if v in arrays and v!=name}

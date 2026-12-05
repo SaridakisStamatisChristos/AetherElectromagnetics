@@ -54,7 +54,6 @@ def main(argv=None):
         elif c=="plot":result={"path":str(make_figure(a.run,a.preset,a.out,index=a.index,field=a.field))}
         elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
         elif c=="frames":
-            from .workspace import load_run,load_project
             run=load_run(a.run);timeline=load_project(run.path.parent/"input.json").timeline
             result={"manifest":str(frames(run,a.out,a.fps if a.fps is not None else timeline.fps,a.seconds if a.seconds is not None else timeline.seconds,field=a.field))}
         elif c=="video":result={"path":str(video(a.manifest,a.out))}

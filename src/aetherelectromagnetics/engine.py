@@ -2,7 +2,7 @@
 import numpy as np
 from .models import Project,ScalarModel,Wave1D,Wave2D,aligned,validate_project
 from .constants import EPS0,MU0
-from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface,loop_axis,dipole_far,external_forces,ampere_circle,fieldline
+from .analytic import coulomb,uniform_e,wire,loop,uniform_b,plane_wave,interface,loop_axis,dipole_far,external_forces,ampere_circle,fieldline,magnetic_dipole_far,potential_gradient,parallel_plates
 from .fv import electrostatic,magnetostatic
 from .yee import yee1d,tmz2d,dispersion_1d,dispersion_tmz
 from .validation import DomainError,unit
@@ -129,6 +129,11 @@ def evaluate_points(model,points_m):
     if isinstance(m,dict):
         m=validate_project({"title":"point evaluation","model":m}).model
     if m.kind=="coulomb":return coulomb(points_m,[q.position_m for q in m.sources],[q.charge_C for q in m.sources],EPS0*m.eps_r,m.exclusion_m)
+    if m.kind=="ideal_plates":
+        p=np.asarray(points_m,dtype=float);a=uniform_e(p,[m.voltage_V/m.separation_m,0,0],reference_V=m.voltage_V,eps=EPS0*m.eps_r)
+        good=(p[:,0]>=0)&(p[:,0]<=m.separation_m);a["valid"]=good
+        for key in ("phi_V","E_V_m","D_C_m2"):a[key][~good]=np.nan
+        return a
     if m.kind=="uniform_e":return uniform_e(points_m,m.field_V_m,m.reference_m,m.reference_V,EPS0*m.eps_r)
     if m.kind=="wire":return wire(points_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.exclusion_m)
     if m.kind=="loop":return loop(points_m,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.segments,m.exclusion_m)
@@ -173,9 +178,19 @@ def _compute(project,cancel=None,progress=None):
         if k not in ("basis","Ehat","Hhat","average_S_W_m2") and isinstance(a[k],np.ndarray) and a[k].shape[0]==len(pts):
             a[k]=a[k].reshape((nx,ny)+a[k].shape[1:])
     a.update(x_m=x,y_m=y,z_m=g.z_m,boundary_model="homogeneous analytic 3D field slice")
+    if m.kind=="ideal_plates":a.update(parallel_plates(m.voltage_V,m.separation_m,m.area_m2,EPS0*m.eps_r));a["boundary_model"]="ideal uniform gap, no fringing; outside gap masked"
     if m.kind=="plane_wave":a["time_s"]=m.time_s
     if m.kind=="coulomb":
         pos=np.asarray([q.position_m for q in m.sources]);q=np.asarray([q.charge_C for q in m.sources])
+        spacing=min((g.x_m[1]-g.x_m[0])/(nx-1),(g.y_m[1]-g.y_m[0])/(ny-1));step=spacing*.01
+        # Bounded sampled comparator; do not attach an expensive full-grid six-stencil calculation.
+        indices=np.linspace(0,len(pts)-1,min(128,len(pts)),dtype=int);sample=pts[indices]
+        estimate=potential_gradient(lambda pp:evaluate_points(m,pp),sample,step)
+        exact=evaluate_points(m,sample);good=estimate["valid"]&exact["valid"]
+        if np.any(good):
+            denom=max(float(np.linalg.norm(exact["E_V_m"][good])),np.finfo(float).tiny)
+            a["gradient_relative_l2"]=float(np.linalg.norm(estimate["E_V_m"][good]-exact["E_V_m"][good])/denom)
+        a["gradient_comparator"]={"stencil_step_m":step,"sample_count":len(indices),"valid_count":int(np.sum(good)),"method":"independent centered potential differences"}
         a["external_force_N"]=external_forces(pos,q,EPS0*m.eps_r)
         a["external_force_valid"]=np.all(np.isfinite(a["external_force_N"]),axis=1)
         a["pair_energy"]=pair_energy(pos,q,EPS0*m.eps_r)
@@ -190,13 +205,24 @@ def _compute(project,cancel=None,progress=None):
             a["dipole_far_valid"]=approx["valid"].reshape(nx,ny)
             a["dipole_far_model"]="far-field approximation; compare only when distance greatly exceeds source separation"
     if getattr(m,"field_lines",None):
-        f=m.field_lines;bundle=fieldline_bundle(lambda pts:evaluate_points(m,pts),f.seeds_m,f.bounds_m,f.step_m,f.steps,f.min_field)
+        f=m.field_lines;bundle=fieldline_bundle(lambda pts:evaluate_points(m,pts),f.seeds_m,f.bounds_m,f.step_m,f.steps,f.min_field,exclusion_spheres=(pos,np.full(len(pos),m.exclusion_m)) if m.kind=="coulomb" else None)
         a.update(fieldline_vertices_m=bundle["vertices_m"],fieldline_offsets=bundle["offsets"],fieldline_stop_reasons=bundle["stop_reasons"],fieldline_method=bundle["method"])
     if m.kind=="loop":
         z=np.linspace(-2*m.radius_m,2*m.radius_m,81)
         axis=unit(m.axis,"axis")
         pz=np.asarray(m.origin_m)+z[:,None]*axis
         numeric=loop(pz,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,m.segments,m.exclusion_m)
+        orders=np.array([32,64,128,256]);exact=loop_axis(z,m.radius_m,m.current_A,MU0*m.mu_r)
+        errors=[]
+        for n in orders:
+            b=loop(pz,m.radius_m,m.current_A,m.origin_m,m.axis,MU0*m.mu_r,int(n),0)["B_T"]@axis
+            errors.append(float(np.linalg.norm(b-exact)/max(np.linalg.norm(exact),np.finfo(float).tiny)))
+        a["loop_refinement_segments"]=orders;a["loop_refinement_relative_l2"]=np.array(errors)
+        moment=m.current_A*np.pi*m.radius_m**2*axis
+        far_r=m.radius_m*np.array([4.,8.,16.,32.]);far_points=np.asarray(m.origin_m)+far_r[:,None]*axis
+        far=magnetic_dipole_far(far_points,moment,m.origin_m,MU0*m.mu_r)["B_T"]@axis
+        truth=loop_axis(far_r,m.radius_m,m.current_A,MU0*m.mu_r)
+        a["loop_far_distance_m"]=far_r;a["loop_far_relative_error"]=abs(far-truth)/np.maximum(abs(truth),np.finfo(float).tiny)
         a.update(loop_axis_z_m=z,loop_axis_numeric_T=numeric["B_T"]@axis,loop_axis_numeric_valid=numeric["valid"],
                  loop_axis_exact_T=loop_axis(z,m.radius_m,m.current_A,MU0*m.mu_r))
     if m.kind=="wire":a["ampere_circulation_A"]=ampere_circle(m.current_A,1.,MU0*m.mu_r)
@@ -205,7 +231,7 @@ def _compute(project,cancel=None,progress=None):
 # All entries route to existing implemented kernels; the public registry is immutable.
 from types import MappingProxyType
 METHODS=MappingProxyType({
-    "coulomb":"analytic","uniform_e":"analytic","wire":"analytic","loop":"analytic",
+    "coulomb":"analytic","uniform_e":"analytic","ideal_plates":"analytic","wire":"analytic","loop":"analytic",
     "uniform_b":"analytic","plane_wave":"analytic","interface":"analytic",
     "electrostatic_fv2d":"fv_direct","magnetostatic_az2d":"fv_direct",
     "yee1d":"yee_reference","tmz2d":"yee_reference",

@@ -20,4 +20,6 @@ def diagnostic_series(run):
     add("mode","Discrete mode comparison","time_E_s","s",[("mode_probe_reference_V_m","Discrete reference","V/m"),("mode_probe_actual_V_m","Yee sample","V/m")])
     add("flux","Closed surface flux convergence","flux_orders","quadrature order",[("flux_C","D flux","C")])
     add("flux-error","Closed surface absolute error","flux_orders","quadrature order",[("flux_abs_error_C","Absolute error","C")])
+    add("loop-refinement","Polygon quadrature convergence","loop_refinement_segments","segments",[("loop_refinement_relative_l2","Relative L2 error","1")])
+    add("loop-far-field","Magnetic dipole approximation","loop_far_distance_m","m",[("loop_far_relative_error","Relative axis error","1")])
     return result
