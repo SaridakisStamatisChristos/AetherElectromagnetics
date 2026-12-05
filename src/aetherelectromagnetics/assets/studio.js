@@ -11,23 +11,148 @@ async function api(path,method="GET",body){
 }
 function bind(id,fn){$(id).addEventListener("click",()=>Promise.resolve().then(fn).catch(e=>status(e.message)));}
 function options(el,items){el.replaceChildren();for(const [v,label] of items){const o=document.createElement("option");o.value=v;o.textContent=label;el.append(o);}}
+let batchId=null,projectSchema=null,validationGeneration=0,validationTimer=null,validEdit=true;
+function resolved(sc,value){
+  if(!sc)return {};
+  if(sc.$ref){const key=sc.$ref.split("/").pop();return resolved(projectSchema.$defs[key],value);}
+  const alternatives=sc.oneOf||sc.anyOf;
+  if(alternatives){
+    if(value&&typeof value==="object"&&value.kind&&sc.discriminator?.mapping?.[value.kind])
+      return resolved({$ref:sc.discriminator.mapping[value.kind]},value);
+    const chosen=alternatives.find(a=>value===null?resolved(a).type==="null":resolved(a).type!=="null");
+    return chosen?resolved(chosen,value):sc;
+  }
+  return sc;
+}
+function valueAt(obj,path){for(const k of path)obj=obj[k];return obj;}
+function schemaAt(path,data){
+  let sc=projectSchema,v=data;
+  for(const key of path){
+    sc=resolved(sc,v);
+    if(sc.type==="array")sc=sc.prefixItems?.[Number(key)]||sc.items||{};
+    else sc=sc.properties?.[key]||sc.additionalProperties||{};
+    v=v?.[key];
+  }
+  return sc;
+}
+function seedValue(sc,path,p){
+  if(sc?.default!==undefined&&sc.default!==null)return structuredClone(sc.default);
+  const c=resolved(sc,undefined);
+  if(c.default!==undefined&&c.default!==null)return structuredClone(c.default);
+  if(c.const!==undefined)return c.const;
+  if(c.enum)return c.enum[0];
+  const model=p.model, electric=model.kind==="electrostatic_fv2d";
+  const domain=model.domain||{origin_m:[0,0],length_m:Array.isArray(model.length_m)?model.length_m:[model.length_m||1,1]};
+  const bounds=[...domain.origin_m,domain.origin_m[0]+domain.length_m[0],domain.origin_m[1]+domain.length_m[1]];
+  const key=String(path.at(-1)), parent=String(path.at(-2));
+  if(key==="id")return "item-"+crypto.randomUUID().slice(0,8);
+  if(key==="material_id")return model.background_material||model.material?.id||model.materials?.[0]?.id||"vacuum";
+  if(key==="unit"&&parent!=="coordinates")return electric?"C/m^3":"A/m^2";
+  if(key==="bounds_m")return parent==="field_lines"?[[-1,-1,-1],[1,1,1]]:model.kind==="yee1d"?[0,model.length_m]:bounds;
+  if(key==="position_m"||key==="center_m")return [0,0,0];
+  if(key==="radius_m")return Math.min(...domain.length_m)/4;
+  if(key==="index")return model.kind==="tmz2d"?model.intervals.map(n=>Math.floor(n/2)):[Math.floor(model.intervals/2)];
+  if(key==="seeds_m")return [[.25,0,0]];
+  if(key==="step_m")return .01;
+  if(key==="bounds_m"&&parent==="field_lines")return [[-1,-1,-1],[1,1,1]];
+  if(c.type==="object"){const result={};for(const [k,q] of Object.entries(c.properties||{}))if(q.default!==undefined||q.const!==undefined||(c.required||[]).includes(k))result[k]=seedValue(q,[...path,k],p);return result;}
+  if(c.type==="array"){
+    if(c.prefixItems)return c.prefixItems.map((q,i)=>seedValue(q,[...path,i],p));
+    return Array.from({length:c.minItems||0},(_,i)=>seedValue(c.items,[...path,i],p));
+  }
+  if(c.type==="integer"||c.type==="number")return c.minimum??(c.exclusiveMinimum!==undefined?Math.max(1,c.exclusiveMinimum+1):0);
+  if(c.type==="boolean")return false;
+  if(c.type==="null")return null;
+  return "";
+}
+function markEdited(data,rebuild=false){
+  $("editor").value=JSON.stringify(data,null,2);dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";
+  if(rebuild)structured(data);
+  scheduleValidation();
+}
+function updateButtons(){
+  $("run").disabled=!!jobId||!!batchId||!validEdit||!project;
+  $("save").disabled=!validEdit||!project;
+}
+function scheduleValidation(){
+  const gen=++validationGeneration;clearTimeout(validationTimer);
+  // Only latest response may affect controls; Save/Run independently validate on server.
+  validationTimer=setTimeout(async()=>{
+    try{
+      const data=edited();
+      if(!project||data.project_id!==project.project_id)throw Error("Project identity cannot be edited");
+      const checked=await api("/projects/"+data.project_id+"/validate","POST",data);
+      if(gen!==validationGeneration)return;
+      validEdit=checked.status==="OK";
+      $("validation").textContent=validEdit?JSON.stringify({realized:checked.realized,budget:checked.budget},null,2):JSON.stringify(checked.issues,null,2);
+    }catch(e){if(gen!==validationGeneration)return;validEdit=false;$("validation").textContent=e.message;}
+    updateButtons();
+  },160);
+}
 function structured(p){
   const root=$("structured");root.replaceChildren();
-  function render(value,path,parent){
-    const key=path[path.length-1];if(value===null)return;
-    if(typeof value==="object"){const d=document.createElement("details"),s=document.createElement("summary");s.textContent=String(key).replaceAll("_"," ");d.append(s);parent.append(d);for(const [k,v] of Object.entries(value))render(v,[...path,k],d);return;}
-    if(path.length>7||["kind","id","unit"].includes(key))return;
-    const label=document.createElement("label");label.textContent=String(key).replaceAll("_"," ");const input=document.createElement("input");input.setAttribute("aria-label",path.join("."));
-    input.type=typeof value==="number"?"number":typeof value==="boolean"?"checkbox":"text";if(input.type==="number")input.step="any";if(input.type==="checkbox")input.checked=value;else input.value=value;
-    input.addEventListener("change",()=>{try{const data=edited();let node=data;for(const k of path.slice(0,-1))node=node[k];const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(typeof v==="number"&&(input.value.trim()===""||!Number.isFinite(v)))throw Error("Finite numeric value required");node[key]=v;$("editor").value=JSON.stringify(data,null,2);dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";}catch(e){status(e.message);}});
-    label.append(input);parent.append(label);
+  function button(label,fn,parent){const b=document.createElement("button");b.type="button";b.textContent=label;b.addEventListener("click",()=>{try{fn();}catch(e){status(e.message);}});parent.append(b);return b;}
+  function set(path,value,rebuild=false){
+    const data=edited();let node=data;for(const k of path.slice(0,-1))node=node[k];node[path.at(-1)]=value;markEdited(data,rebuild);
   }
-  render(p.model,["model"],root);render(p.timeline,["timeline"],root);render(p.view,["view"],root);
+  function render(value,path,parent){
+    const key=path.at(-1),raw=schemaAt(path,p),sc=resolved(raw,value);
+    if(path.length>10||key==="kind"||key==="unit"||key==="unit_convention"||key==="constant_set"||key==="dtype")return;
+    if(value===null){
+      const alternatives=raw.anyOf||raw.oneOf||[];
+      const nonNull=alternatives.find(q=>resolved(q).type!=="null");
+      if(nonNull)button("Configure "+String(key),()=>{
+        let v=seedValue(nonNull,path,p);
+        if(key==="field_lines")v={seeds_m:[[.25,0,0]],bounds_m:[[-1,-1,-1],[1,1,1]],step_m:.01,steps:100,min_field:0};
+        if(key==="current")v={index:p.model.kind==="tmz2d"?p.model.intervals.map(n=>Math.floor(n/2)):[Math.max(1,Math.floor(p.model.intervals/2))],amplitude_A_m2:.01,center_s:1e-10,width_s:1e-10};
+        if(key==="flux_sphere")v={center_m:[0,0,0],radius_m:.5,orders:[8,16,32,64]};
+        if(key==="mode")v=p.model.kind==="tmz2d"?[1,1]:1;
+        if(key==="dt_s"){const m=p.model,n=Array.isArray(m.intervals)?m.intervals:[m.intervals],L=Array.isArray(m.length_m)?m.length_m:[m.length_m];v=.5/(299792458*Math.hypot(...n.map((a,i)=>a/L[i])));}
+        set(path,v,true);
+      },parent);
+      return;
+    }
+    const nullable=(raw.anyOf||[]).some(q=>resolved(q).type==="null");
+    if(typeof value==="object"){
+      const d=document.createElement("details"),summary=document.createElement("summary");summary.textContent=String(key).replaceAll("_"," ");d.append(summary);parent.append(d);
+      if(raw.discriminator&&path[0]==="model"&&path[1]==="boundaries"){
+        const electric=p.model.kind==="electrostatic_fv2d",choices=electric?["potential","normal_D"]:["vector_potential","normal_reluctivity_flux"];
+        const select=document.createElement("select");select.setAttribute("aria-label",path.join(".")+".kind");options(select,choices.map(x=>[x,x]));select.value=value.kind;d.append(select);
+        select.addEventListener("change",()=>{const v=seedValue({$ref:raw.discriminator.mapping[select.value]},path,p);v.kind=select.value;v.label=value.label;set(path,v,true);});
+      }
+      for(const [k,v] of Object.entries(value)){
+        render(v,[...path,k],d);
+        if(Array.isArray(value)&&!sc.prefixItems&&value.length>(sc.minItems||0))button("Remove "+k,()=>{const a=valueAt(edited(),path);a.splice(Number(k),1);set(path,a,true);},d);
+      }
+      if(Array.isArray(value)&&!sc.prefixItems&&sc.items&&value.length<(sc.maxItems||128))button("Add "+String(key),()=>{const a=valueAt(edited(),path);const v=seedValue(sc.items,[...path,a.length],p);a.push(v);set(path,a,true);},d);
+      if(nullable)button("Clear "+String(key),()=>set(path,null,true),d);
+      return;
+    }
+    const label=document.createElement("label");label.textContent=String(key).replaceAll("_"," ");let input;
+    let choices=sc.enum;
+    if(path.join(".")==="solver.method")choices=["auto",p.model.kind.endsWith("fv2d")||p.model.kind==="magnetostatic_az2d"?"fv_direct":["yee1d","tmz2d"].includes(p.model.kind)?"yee_reference":"analytic"];
+    if(choices){input=document.createElement("select");options(input,choices.map(x=>[String(x),String(x)]));input.value=value;}
+    else{
+      input=document.createElement("input");input.type=typeof value==="number"?"number":typeof value==="boolean"?"checkbox":"text";
+      if(input.type==="number"){input.step=sc.type==="integer"?"1":"any";if(sc.minimum!==undefined)input.min=sc.minimum;if(sc.maximum!==undefined)input.max=sc.maximum;}
+      if(input.type==="checkbox")input.checked=value;else input.value=value;
+    }
+    input.setAttribute("aria-label",path.join("."));
+    input.addEventListener("change",()=>{try{const v=input.type==="number"?Number(input.value):input.type==="checkbox"?input.checked:input.value;if(input.type==="number"&&(input.value.trim()===""||!Number.isFinite(v)||sc.type==="integer"&&!Number.isInteger(v)))throw Error("Valid finite numeric value required");set(path,v);}catch(e){status(e.message);}});
+    label.append(input);parent.append(label);
+    if(nullable)button("Clear "+String(key),()=>set(path,null,true),parent);
+  }
+  render(p.model,["model"],root);render(p.solver,["solver"],root);render(p.outputs,["outputs"],root);render(p.timeline,["timeline"],root);render(p.view,["view"],root);
+  const m=p.model;
+  $("boundaryStudy").disabled=m.kind!=="magnetostatic_az2d";$("boundaryStudy").title="Requires homogeneous finite magnetic box with fixed rectangular currents";
+  $("refinementStudy").disabled=!["electrostatic_fv2d","magnetostatic_az2d"].includes(m.kind);$("refinementStudy").title="Requires manufactured homogeneous scalar sine reference";
+  $("dispersionStudy").disabled=!["yee1d","tmz2d"].includes(m.kind)||m.mode===null||!!m.current||!!m.regions?.length||!!m.material?.sigma_S_m;
+  $("dispersionStudy").title="Requires source-free homogeneous lossless eigenmode";
 }
-function updateProject(p){project=p;$("editor").value=JSON.stringify(p,null,2);structured(p);$("title").textContent=p.title;$("revision").textContent="Revision "+p.revision+" • "+p.model.kind;dirty=false;$("stale").textContent=runId?"Selected run may belong to another revision":"";}
+function updateProject(p){++validationGeneration;clearTimeout(validationTimer);validEdit=true;project=p;$("editor").value=JSON.stringify(p,null,2);structured(p);$("title").textContent=p.title;$("revision").textContent="Revision "+p.revision+" • "+p.model.kind;dirty=false;updateButtons();$("stale").textContent=runId?"Selected run may belong to another revision":"";}
 function edited(){try{return JSON.parse($("editor").value);}catch(e){throw Error("Invalid JSON: "+e.message);}}
 async function refresh(){const p=await api("/projects");options($("projects"),p.map(x=>[x.id,x.title+" · r"+x.revision]));if(project)$("projects").value=project.project_id;if(project){const runs=await api("/projects/"+project.project_id+"/runs");options($("runs"),runs.map(x=>[x.id,x.status+" · r"+x.revision+" · "+x.id.slice(0,8)]));options($("comparison"),runs.map(x=>[x.id,x.status+" · r"+x.revision+" · "+x.id.slice(0,8)]));}}
-async function save(){const p=edited();if(!project)throw Error("Select an experiment");if(p.project_id!==project.project_id)throw Error("Project identity cannot be edited");const exists=(await api("/projects")).some(x=>x.id===p.project_id);const v=await api(exists?"/projects/"+p.project_id:"/projects",exists?"PUT":"POST",p);updateProject(v);await refresh();status("Saved revision "+v.revision);return v;}
+async function save(){const p=edited();if(!project)throw Error("Select an experiment");if(p.project_id!==project.project_id)throw Error("Project identity cannot be edited");const checked=await api("/projects/"+p.project_id+"/validate","POST",p);if(checked.status!=="OK"){$("validation").textContent=JSON.stringify(checked.issues,null,2);throw Error(checked.error);}const exists=(await api("/projects")).some(x=>x.id===p.project_id);const v=await api(exists?"/projects/"+p.project_id:"/projects",exists?"PUT":"POST",p);updateProject(v);await refresh();status("Saved revision "+v.revision);return v;}
 async function newProject(){const name=$("gallery").value;if(!name)throw Error("Choose a gallery example");updateProject(await api("/examples/"+name));await save();}
 async function load(id){pausePlayback();$("download").hidden=true;$("downloadMeta").hidden=true;if(!id)throw Error("Select a frozen run");runId=id;compareId=null;$("runs").value=id;manifest=await api("/runs/"+id);const tt=await api("/runs/"+id+"/times");times=tt.E;const config=await api("/runs/"+id+"/presentation");$("videoFps").value=config.fps;$("videoSeconds").value=config.seconds;
   const fields=await api("/runs/"+id+"/views");options($("field"),fields.map(s=>[s.name,s.name+" ["+s.unit+"]"+(s.kind.startsWith("approximate")?" ≈":"")]));
@@ -127,8 +252,10 @@ bind("export",async()=>{if(!runId)throw Error("No frozen result");
   }
   const r=await api("/runs/"+runId+"/exports","POST",{format:$("format").value,preset:$("preset").value,field:$("field").value,index:Number($("time").value),theme:$("figureTheme").value,scale:activeScale,transparent:$("transparent").checked,pixels:JSON.parse($("pixels").value),dpi:Number($("dpi").value),publication:publication()});$("download").href=r.url;$("download").hidden=false;$("downloadMeta").href=r.manifest_url;$("downloadMeta").hidden=false;status("Export ready");});
 bind("videoCancel",async()=>{if(videoId)status("Video: "+(await api("/video-jobs/"+videoId+"/cancel","POST")).status);});
-bind("sweep",async()=>{if(!project)throw Error("No project");if(dirty)await save();const v=await api("/projects/"+project.project_id+"/sweep","POST",{parameter:$("parameter").value,values:JSON.parse($("values").value),budget:8});$("sweepResult").textContent=JSON.stringify(v,null,2);await refresh();const ok=v.filter(x=>x.status==="OK");if(ok.length){$("runs").value=ok[0].run_id;await load(ok[0].run_id);if(ok.length>1){$("comparison").value=ok[1].run_id;compareId=ok[1].run_id;await draw();}}});
-async function study(kind){if(!project)throw Error("No saved project");if(dirty)await save();const v=await api("/projects/"+project.project_id+"/study","POST",{kind,point_m:[Number($("px").value),Number($("py").value)]});$("studyResult").textContent=JSON.stringify(v,null,2);await refresh();const ok=v.cases.filter(x=>x.status==="OK");if(ok.length){await load(ok[0].run_id);if(ok.length>1){$("comparison").value=ok[ok.length-1].run_id;compareId=ok[ok.length-1].run_id;await draw();}}}
+async function runBatch(data){if(batchId)throw Error("A batch is active");const j=await api("/projects/"+project.project_id+"/batch","POST",data);batchId=j.id;$("batchCancel").disabled=false;updateButtons();try{while(true){const v=await api("/batches/"+batchId);if(v.status!=="RUNNING"){if(v.status!=="OK")throw Error(v.error||v.status);return v.result;}await new Promise(resolve=>setTimeout(resolve,200));}}finally{batchId=null;$("batchCancel").disabled=true;updateButtons();}}
+bind("batchCancel",async()=>{if(batchId)await api("/batches/"+batchId+"/cancel","POST");});
+bind("sweep",async()=>{if(!project)throw Error("No project");if(dirty)await save();const v=await runBatch({kind:"sweep",parameter:$("parameter").value,values:JSON.parse($("values").value),budget:8});$("sweepResult").textContent=JSON.stringify(v,null,2);await refresh();const ok=v.filter(x=>x.status==="OK");if(ok.length){$("runs").value=ok[0].run_id;await load(ok[0].run_id);if(ok.length>1){$("comparison").value=ok[1].run_id;compareId=ok[1].run_id;await draw();}}});
+async function study(kind){if(!project)throw Error("No saved project");if(dirty)await save();const v=await runBatch({kind,point_m:[Number($("px").value),Number($("py").value)]});$("studyResult").textContent=JSON.stringify(v,null,2);await refresh();const ok=v.cases.filter(x=>x.status==="OK");if(ok.length){await load(ok[0].run_id);if(ok.length>1){$("comparison").value=ok[ok.length-1].run_id;compareId=ok[ok.length-1].run_id;await draw();}}}
 bind("refinementStudy",()=>study("refinement"));bind("dispersionStudy",()=>study("dispersion"));bind("boundaryStudy",()=>study("boundary"));
 bind("theme",async()=>{document.body.classList.toggle("dark");if(runId)await draw();});
 bind("step",async()=>{$("time").value=String((Number($("time").value)+1)%times.length);await draw();});
@@ -150,5 +277,5 @@ for(const id of ["scaleMode","arrowMode","showGrid","showContours","showGeometry
 $("canvas").addEventListener("click",event=>{if(!viewTransform)return;const v=viewTransform,rect=$("canvas").getBoundingClientRect(),x=(event.clientX-rect.left)*$("canvas").width/rect.width,y=(event.clientY-rect.top)*$("canvas").height/rect.height;if(x<v.left||x>v.left+v.w||y<v.top||y>v.top+v.h)return;$("px").value=String(v.xlo+(x-v.left)/v.w*(v.xhi-v.xlo));if(v.ylo!==null)$("py").value=String(v.yhi-(y-v.top)/v.h*(v.yhi-v.ylo));status("Probe coordinates set; sample nearest explicitly");});
 $("time").addEventListener("input",()=>draw().catch(e=>status(e.message)));$("field").addEventListener("change",()=>draw().catch(e=>status(e.message)));
 $("canvas").tabIndex=0;$("canvas").addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();$("time").value=String(Math.max(0,Math.min(times.length-1,Number($("time").value)+(e.key==="ArrowRight"?1:-1))));draw().catch(x=>status(x.message));}});
-$("editor").addEventListener("input",()=>{dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";});
-(async()=>{token=(await api("/session")).token;const g=await api("/examples");options($("gallery"),g.map(x=>[x,x]));const extras=await api("/additional-examples");options($("extraGallery"),extras.map(x=>[x,x]));await refresh();status("Local session ready • choose an experiment");})().catch(e=>status(e.message));
+$("editor").addEventListener("input",()=>{dirty=true;$("stale").textContent="Unsaved edits • frozen result unchanged";scheduleValidation();});
+(async()=>{token=(await api("/session")).token;projectSchema=await api("/schemas/project-v1");updateButtons();const g=await api("/examples");options($("gallery"),g.map(x=>[x,x]));const extras=await api("/additional-examples");options($("extraGallery"),extras.map(x=>[x,x]));await refresh();status("Local session ready • choose an experiment");})().catch(e=>status(e.message));

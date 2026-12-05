@@ -12,6 +12,7 @@ from .workspace import load_project,save_project,load_run
 from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study,prescribed_force,dispersion_study
 from .gallery import list_examples,example,additional_examples,additional_example
 from .worker import Jobs
+from .study_jobs import StudyJobs
 from .video_jobs import VideoJobs
 from .figure import field_slice,probe,scale_for,make_figure,PRESETS
 from .views import available_views,preview_field,compare_fields,probe_history
@@ -34,12 +35,12 @@ def create_app(workspace=".",port=8772):
     root=Path(workspace).resolve();root.mkdir(parents=True,exist_ok=True)
     projects=root/"projects";projects.mkdir(exist_ok=True)
     if projects.is_symlink() or (root/".jobs").is_symlink():raise DomainError("unsafe workspace subdirectory")
-    jobs=Jobs(root);video_jobs=VideoJobs();study_lock=threading.Lock();token=secrets.token_urlsafe(32)
+    jobs=Jobs(root);video_jobs=VideoJobs();studies=StudyJobs(root);study_lock=threading.Lock();token=secrets.token_urlsafe(32)
     origin=f"http://127.0.0.1:{port}";host=f"127.0.0.1:{port}"
     @asynccontextmanager
     async def lifespan(app):
         yield
-        jobs.close();video_jobs.close()
+        jobs.close();video_jobs.close();studies.close()
     app=FastAPI(title="AetherElectromagnetics",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     @app.middleware("http")
     async def guard(request:Request,call_next):
@@ -140,7 +141,9 @@ def create_app(workspace=".",port=8772):
     def start(pid):
         p=folder(pid)
         if (p/"runs").is_symlink():raise DomainError("unsafe run directory")
-        return jobs.start(get_project(pid),p)
+        with study_lock:
+            if studies.active():raise ResourceLimit("a scientific batch is active")
+            return jobs.start(get_project(pid),p)
     @app.get("/api/v1/jobs/{jid}")
     def job(jid):
         try:return jobs.get(_uuid(jid))
@@ -201,21 +204,28 @@ def create_app(workspace=".",port=8772):
             key=next((k for k in a if k.startswith(prefix) and a[k].ndim==1 and k!="joule_density_J_m3"),None)
             if key:series.append({"label":label,"unit":r.manifest["fields"][key]["unit"],"values":_json_array(a[key])})
         return {"time_s":a["diagnostic_time_s"].tolist(),"series":series}
+    def start_batch(pid,kind,data):
+        with study_lock:
+            if jobs.active() or studies.active():raise ResourceLimit("another scientific job is active")
+            return studies.start(get_project(pid),kind,data,folder(pid))
+    def wait_batch(j):
+        result=studies.wait(j["id"])
+        if result["status"]!="OK":raise HTTPException(413 if result["status"]=="RESOURCE_LIMIT" else 422,result["error"] or result["status"])
+        return result["result"]
     @app.post("/api/v1/projects/{pid}/sweep")
-    def sweep_project(pid,data:dict):
-        if not study_lock.acquire(blocking=False):raise HTTPException(409,"a study or sweep is already running")
-        try:return sweep(get_project(pid),data["parameter"],data["values"],min(data.get("budget",8),8),folder(pid))
-        finally:study_lock.release()
+    def sweep_project(pid,data:dict):return wait_batch(start_batch(pid,"sweep",data))
     @app.post("/api/v1/projects/{pid}/study")
-    def study(pid,data:dict):
-        if not study_lock.acquire(blocking=False):raise HTTPException(409,"a study or sweep is already running")
-        try:
-            p=get_project(pid)
-            if data.get("kind")=="boundary":return boundary_sensitivity(p,data.get("point_m"),tuple(data.get("factors",[1,2,3])),folder(pid))
-            if data.get("kind")=="dispersion":return dispersion_study(p,workspace=folder(pid))
-            if data.get("kind")=="refinement":return {"cases":refinement_study(p,workspace=folder(pid)),"method":"manufactured three-grid continuum error"}
-            raise HTTPException(422,"unknown study")
-        finally:study_lock.release()
+    def study(pid,data:dict):return wait_batch(start_batch(pid,data.get("kind"),data))
+    @app.post("/api/v1/projects/{pid}/batch",status_code=202)
+    def batch(pid,data:dict):return start_batch(pid,data.get("kind"),data)
+    @app.get("/api/v1/batches/{jid}")
+    def batch_status(jid):
+        try:return studies.get(_uuid(jid))
+        except KeyError:raise HTTPException(404,"unknown batch")
+    @app.post("/api/v1/batches/{jid}/cancel")
+    def batch_cancel(jid):
+        try:return studies.cancel(_uuid(jid))
+        except KeyError:raise HTTPException(404,"unknown batch")
     @app.post("/api/v1/runs/{rid}/exports")
     def make_export(rid,data:dict):
         r=find_run(rid);fmt=data.get("format")

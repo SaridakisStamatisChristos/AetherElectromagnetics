@@ -24,6 +24,8 @@ class Jobs:
     def __init__(self,root,timeout=120):
         self.root=Path(root);self.timeout=timeout;self.lock=threading.RLock()
         self.ctx=mp.get_context("spawn");self.jobs={}
+    def active(self):
+        with self.lock:return any(j["status"] in ("QUEUED","RUNNING","CANCELLING") for j in self.jobs.values())
     def start(self,p,workspace):
         project_estimate(p)
         with self.lock:

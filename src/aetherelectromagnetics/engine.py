@@ -38,6 +38,11 @@ def _static(m):
     else:
         keys=["A_z_T_m","H_x_A_m","H_y_A_m","B_x_T","B_y_T","B_x_compatible_T","B_y_compatible_T","div_B_T_m","compatible_A_z_T_m","compatible_curl_method","energy_J_m"]
         a["boundary_outward_A"]=a["boundary_outward"]
+        a["B_interface_x_left_T"]=a["H_y_A_m"][1:-1]*k[:-1]
+        a["B_interface_x_right_T"]=a["H_y_A_m"][1:-1]*k[1:]
+        a["B_interface_y_lower_T"]=a["H_x_A_m"][:,1:-1]*k[:,:-1]
+        a["B_interface_y_upper_T"]=a["H_x_A_m"][:,1:-1]*k[:,1:]
+        keys.extend(["B_interface_x_left_T","B_interface_x_right_T","B_interface_y_lower_T","B_interface_y_upper_T"])
     result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual_scale","residual","global_balance","normalized_global_balance","pinned_row_residual","dx_m","dy_m"]}
     result["material_coefficient"]=k;result["source_density"]=density
     ox,oy=m.domain.origin_m;dx,dy=a["dx_m"],a["dy_m"]
@@ -48,6 +53,7 @@ def _static(m):
     result["boundary_model"]="closed rectangular scalar finite volume; invariant z; center gradients reconstructed"
     if not electric:
         result["ampere_native"]=fv_circulation(result)
+        result["magnetic_interface_method"]="native tangential H from scalar flux; sided tangential B=mu H; normal B from separate compatible curl"
     if m.sources and all(s.kind=="manufactured_sine" for s in m.sources) and not m.regions and all(b["kind"]=="dirichlet" and b["value"]==0 for b in bc.values()):
         lx,ly=m.domain.length_m
         w2=(np.pi/lx)**2+(np.pi/ly)**2
@@ -214,6 +220,19 @@ def _compute(project,cancel=None,progress=None):
             center=pos.mean(axis=0);moment=q[0]*(pos[0]-pos[1])
             approx=dipole_far(pts,moment,center,EPS0*m.eps_r,m.exclusion_m)
             a["dipole_far_phi_V"]=approx["phi_V"].reshape(nx,ny)
+            a["dipole_far_E_V_m"]=approx["E_V_m"].reshape(nx,ny,3)
+            separation=np.hypot.reduce(pos[0]-pos[1])
+            if separation>0:
+                direction=(pos[0]-pos[1])/separation
+                distance=separation*np.array([4.,8.,16.,32.])+2*m.exclusion_m
+                samples=center+distance[:,None]*direction
+                exact=evaluate_points(m,samples);far=dipole_far(samples,moment,center,EPS0*m.eps_r,m.exclusion_m)
+                valid=exact["valid"]&far["valid"]
+                e_exact=np.hypot.reduce(exact["E_V_m"][valid],axis=1)
+                nonzero=e_exact>0
+                if np.any(nonzero):
+                    a["dipole_far_distance_m"]=distance[valid][nonzero]
+                    a["dipole_far_relative_error"]=np.hypot.reduce(exact["E_V_m"][valid]-far["E_V_m"][valid],axis=1)[nonzero]/e_exact[nonzero]
             a["dipole_far_valid"]=approx["valid"].reshape(nx,ny)
             a["dipole_far_model"]="far-field approximation; compare only when distance greatly exceeds source separation"
     if getattr(m,"field_lines",None):

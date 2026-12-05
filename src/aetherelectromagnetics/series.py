@@ -23,4 +23,5 @@ def diagnostic_series(run):
     add("loop-refinement","Polygon quadrature convergence","loop_refinement_segments","segments",[("loop_refinement_relative_l2","Relative L2 error","1")])
     add("loop-far-field","Magnetic dipole approximation","loop_far_distance_m","m",[("loop_far_relative_error","Relative axis error","1")])
     add("polarization","Analytic polarization at origin","polarization_time_s","s",[("polarization_E_u_V_m","E along u","V/m"),("polarization_E_v_V_m","E along v","V/m")])
+    add("dipole-far-field","Electric dipole far-field error","dipole_far_distance_m","m",[("dipole_far_relative_error","Relative E error","1")])
     return result

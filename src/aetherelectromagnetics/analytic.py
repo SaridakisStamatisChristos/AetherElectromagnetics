@@ -118,6 +118,7 @@ def fieldline(evaluate, seed_m, bounds_m, step_m, steps=1000, min_field=0.0, exc
         check_output(v,np.asarray(norm))
         if norm<=floor: return np.array(path),"low_field"
         nxt=x+h*v/norm
+        if np.any(nxt<bounds[0]) or np.any(nxt>bounds[1]):return np.array(path),"boundary"
         if crosses(x,nxt):return np.array(path),"mask"
         if not evaluate(nxt[None,:])["valid"][0]:return np.array(path),"mask"
         x=nxt

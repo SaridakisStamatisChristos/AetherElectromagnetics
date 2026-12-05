@@ -86,6 +86,7 @@ def _meta(name,array,model):
     elif name in ("loop_axis_numeric_T","loop_axis_exact_T"):axes=["axis_distance"];unit="T"
     elif name=="loop_axis_numeric_valid":axes=["axis_distance"];unit="1"
     elif name in ("loop_refinement_segments","loop_refinement_relative_l2"):axes=["segment_count"];unit="1"
+    elif name in ("dipole_far_distance_m","dipole_far_relative_error"):axes=["dipole_distance"];unit="m" if name.endswith("_m") else "1"
     elif name in ("loop_far_distance_m","loop_far_relative_error"):axes=["far_distance"];unit="m" if name.endswith("_m") else "1"
     elif name=="external_force_N":axes=["source","component"];unit="N"
     elif name=="external_force_valid":axes=["source"];unit="1"
@@ -134,15 +135,15 @@ def _meta(name,array,model):
     if is_wave and name=="mu_x_H_m":offsets["y"]="half cell"
     if is_wave and name=="mu_y_H_m":offsets["x"]="half cell"
     if name=="compatible_A_z_T_m":offsets.update(x="face",y="face")
-    if name.startswith("E_interface_x_"):offsets["x"]="internal face"
-    if name.startswith("E_interface_y_"):offsets["y"]="internal face"
+    if name.startswith(("E_interface_x_","B_interface_x_")):offsets["x"]="internal face"
+    if name.startswith(("E_interface_y_","B_interface_y_")):offsets["y"]="internal face"
     if name in ("D_x_C_m2","H_y_A_m","B_x_compatible_T") and not is_wave:offsets["x"]="face"
     if name in ("D_y_C_m2","H_x_A_m","B_y_compatible_T") and not is_wave:offsets["y"]="face"
     return {"shape":shape,"dtype":array.dtype.str,"axes":axes,"unit":unit,"native_offsets":offsets}
 
 def _mask_name(name,arrays):
     mapping={"phi_V":"valid","E_V_m":"valid","D_C_m2":"valid","B_T":"valid","H_A_m":"valid",
-             "dipole_far_phi_V":"dipole_far_valid","external_force_N":"external_force_valid",
+             "dipole_far_phi_V":"dipole_far_valid","dipole_far_E_V_m":"dipole_far_valid","external_force_N":"external_force_valid",
              "loop_axis_numeric_T":"loop_axis_numeric_valid"}
     mask=mapping.get(name)
     return mask if mask in arrays else None
@@ -192,6 +193,7 @@ def _field_metadata(name,array,model,arrays):
     if "axis_distance" in axes:support["axis_distance"]="loop_axis_z_m"
     if "quadrature_order" in axes:support["quadrature_order"]="flux_orders"
     if "segment_count" in axes:support["segment_count"]="loop_refinement_segments"
+    if "dipole_distance" in axes:support["dipole_distance"]="dipole_far_distance_m"
     if "far_distance" in axes:support["far_distance"]="loop_far_distance_m"
     # Coordinate arrays are independent values; reference native placement for
     # dependent fields only. Static face coordinates derive from cell centers.
