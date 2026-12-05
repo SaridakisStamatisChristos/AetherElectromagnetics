@@ -1,0 +1,33 @@
+"""Run installed package in a clean path, retain actual metadata and evidence."""
+import argparse,hashlib,importlib.metadata as md,json,os,platform,shutil,subprocess,sys,tempfile
+from pathlib import Path
+def main():
+    p=argparse.ArgumentParser();p.add_argument("wheelhouse",type=Path);p.add_argument("evidence",type=Path);a=p.parse_args()
+    root=Path(__file__).resolve().parents[1];house=a.wheelhouse.resolve();out=a.evidence.resolve();out.mkdir(parents=True,exist_ok=True)
+    for name in ("wheelhouse.json","requirements.lock"):shutil.copyfile(house/name,out/name)
+    with tempfile.TemporaryDirectory(prefix="Aether qualification μ ") as temp:
+        t=Path(temp);venv=t/"native environment"
+        subprocess.run([sys.executable,"-m","venv",str(venv)],check=True)
+        py=venv/("Scripts/python.exe" if os.name=="nt" else "bin/python")
+        env=dict(os.environ,PYTHONPATH=str(root/"scripts/offline_guard"),PIP_NO_INDEX="1",PIP_DISABLE_PIP_VERSION_CHECK="1",
+                 AETHER_EVIDENCE_DIR=str(out),OPENBLAS_NUM_THREADS="1",OMP_NUM_THREADS="1",MPLBACKEND="Agg")
+        for key in ("PYTHONHOME","VIRTUAL_ENV"):env.pop(key,None)
+        subprocess.run([str(py),"-m","pip","install","--no-index","--find-links",str(house),"--require-hashes","-r",str(house/"requirements.lock")],cwd=t,env=env,check=True)
+        subprocess.run([str(py),"-c","import socket; from aetherelectromagnetics import __file__ as f; assert 'site-packages' in f;\ntry: socket.getaddrinfo('example.com',443)\nexcept OSError: pass\nelse: raise AssertionError('guard failed')"],cwd=t,env=env,check=True)
+        def run(*args,filename=None):
+            if filename:
+                with (out/filename).open("w",encoding="utf-8") as log:subprocess.run([str(py),*args],cwd=t,env=env,check=True,stdout=log)
+            else:subprocess.run([str(py),*args],cwd=t,env=env,check=True)
+        run("-m","aetherelectromagnetics.cli","doctor","--json",filename="doctor.json")
+        run("-m","aetherelectromagnetics.cli","new",str(t/"science μ"),"--template","layered-capacitor")
+        run("-m","aetherelectromagnetics.cli","solve",str(t/"science μ/project.json"),filename="solve.json")
+        record=json.loads((out/"solve.json").read_text(encoding="utf-8"))
+        run("-m","aetherelectromagnetics.cli","plot",record["run"],"--out",str(out/"installed-plot.png"))
+        run(str(root/"scripts/sbom.py"),str(out))
+        run("-m","pytest","-q",str(root/"tests"),"--junitxml="+str(out/"native.xml"))
+        if os.environ.get("AETHER_BENCHMARK")=="1":run(str(root/"benchmarks/run.py"),str(out/"benchmarks"))
+    for name in ("ffmpeg","ffprobe"):
+        result=subprocess.run([name,"-version"],capture_output=True,text=True,check=True)
+        (out/(name+"-version.txt")).write_text(result.stdout,encoding="utf-8")
+    (out/"revision.txt").write_text(os.environ.get("GITHUB_SHA","unrecorded local revision")+"\n"+platform.platform()+"\n"+sys.version,encoding="utf-8")
+if __name__=="__main__":main()

@@ -1,0 +1,6 @@
+AetherElectromagnetics
+Original source code and original synthetic examples: Apache-2.0.
+Example fields are computed educational models, not measured industrial data.
+Browser HTML/CSS/JavaScript is original; no remote assets or bundled third-party JS.
+Runtime dependencies remain under their respective licenses; installed distribution metadata and license texts are collected by the qualification script.
+FFmpeg/ffprobe and Chromium are separately installed tools, not redistributed in this repository. Their versions and build metadata are captured by native qualification.
