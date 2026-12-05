@@ -69,6 +69,10 @@ def available_views(run):
 
 def _coordinates(run,base,z):
     a=run.arrays;meta=run.manifest["fields"][base];d=run.manifest["diagnostics"]
+    if run.manifest.get("metadata_version",1)>=3:
+        support=meta.get("coordinate_support",{})
+        x=a.get(support.get("x",""));y=a.get(support.get("y",""))
+        if x is not None and len(x)==z.shape[0] and (z.ndim==1 or y is not None and len(y)==z.shape[1]):return x,y if z.ndim==2 else None
     if "x_E_m" in a:
         x=a["x_H_m"] if base in ("H_z_A_m","mu_H_m") else a["x_Hy_m"] if base in ("H_y_A_m","mu_y_H_m") else a["x_E_m"]
         y=a["y_Hx_m"] if base in ("H_x_A_m","mu_x_H_m") else a.get("y_E_m")

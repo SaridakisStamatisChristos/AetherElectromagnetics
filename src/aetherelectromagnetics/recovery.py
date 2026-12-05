@@ -71,12 +71,18 @@ def migrate_run(source,workspace):
     root=Path(workspace)/"runs";root.mkdir(parents=True,exist_ok=True)
     rid=str(uuid.uuid4());stage=Path(tempfile.mkdtemp(prefix=".staging-",dir=root))
     try:
-        data=p.model_dump(mode="json");arrays=old.arrays
+        data=p.model_dump(mode="json");arrays=dict(old.arrays)
+        import numpy as np
+        if arrays and p.model.kind in ("electrostatic_fv2d","magnetostatic_az2d"):
+            ox,oy=p.model.domain.origin_m;nx,ny=p.model.domain.cells;dx,dy=np.asarray(p.model.domain.length_m)/p.model.domain.cells
+            for name,axis in {"x_face_m":ox+np.arange(nx+1)*dx,"y_face_m":oy+np.arange(ny+1)*dy,"x_internal_face_m":ox+np.arange(1,nx)*dx,"y_internal_face_m":oy+np.arange(1,ny)*dy}.items():arrays.setdefault(name,axis)
         _validate_array_values(arrays)
         atomic_json(stage/"input.json",data)
         artifacts={"input.json":file_hash(stage/"input.json")}
         if arrays:
-            shutil.copyfile(old.path.parent/"fields.npz",stage/"fields.npz")
+            if arrays.keys()==old.arrays.keys():shutil.copyfile(old.path.parent/"fields.npz",stage/"fields.npz")
+            else:
+                with (stage/"fields.npz").open("xb") as f:np.savez_compressed(f,**arrays);f.flush();os.fsync(f.fileno())
             artifacts["fields.npz"]=file_hash(stage/"fields.npz")
         manifest=dict(old.manifest)
         env=manifest.get("environment")
