@@ -27,7 +27,8 @@ def main():
         run(str(root/"scripts/sbom.py"),str(out))
         run("-m","aetherelectromagnetics.cli","schema","all","--out",str(out/"schemas"))
         run(str(root/"fixtures/reference_em.py"),filename="independent-reference.txt")
-        run("-m","pytest","-q",str(root/"tests"),"--junitxml="+str(out/"native.xml"))
+        run("-m","coverage","run","--source=aetherelectromagnetics","-m","pytest","-q",str(root/"tests"),"--junitxml="+str(out/"native.xml"))
+        run("-m","coverage","json","-o",str(out/"coverage.json"))
         if os.environ.get("AETHER_BENCHMARK")=="1":run(str(root/"benchmarks/run.py"),str(out/"benchmarks"))
     for name in ("ffmpeg","ffprobe"):
         result=subprocess.run([name,"-version"],capture_output=True,text=True,check=True)
@@ -44,6 +45,7 @@ def main():
     expected={f"F{i:02}" for i in range(1,29)}
     if set(cases)!=expected or any(v["result"]!="PASS" for v in cases.values()):
         raise RuntimeError("individual production reference evidence incomplete")
+    subprocess.run([sys.executable,str(root/"scripts/gate_inventory.py"),str(out),revision],check=True)
     inventory={str(f.relative_to(out)).replace(os.sep,"/"):{"bytes":f.stat().st_size,"sha256":hashlib.sha256(f.read_bytes()).hexdigest()} for f in sorted(out.rglob("*")) if f.is_file() and f.name!="qualification-inventory.json"}
     (out/"qualification-inventory.json").write_text(json.dumps({"revision":revision,"platform":platform.platform(),"python":sys.version,"production_oracles":cases,"artifacts":inventory},indent=2),encoding="utf-8")
 if __name__=="__main__":main()
