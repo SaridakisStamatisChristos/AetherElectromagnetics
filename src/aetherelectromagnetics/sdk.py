@@ -48,7 +48,8 @@ def capabilities(workspace=None):
             with tempfile.NamedTemporaryFile(dir=workspace,prefix=".aether-doctor-"):pass
             writable=True
         except OSError:writable=False
-    return {"versions":versions,"workspace_writable":writable,"optional":{"video":{"available":bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),"reason":None if shutil.which("ffmpeg") and shutil.which("ffprobe") else "FFmpeg and ffprobe required"}} ,"backend":"reference-v0.1","python":sys.version,"platform":platform.platform(),
+    from .exchange import exchange_capabilities
+    return {"exchange":exchange_capabilities(),"versions":versions,"workspace_writable":writable,"optional":{"video":{"available":bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),"reason":None if shutil.which("ffmpeg") and shutil.which("ffprobe") else "FFmpeg and ffprobe required"}} ,"backend":"reference-v0.1","python":sys.version,"platform":platform.platform(),
             "numpy":np.__version__,"scipy":scipy.__version__,"cpu":True,"ffmpeg":shutil.which("ffmpeg") is not None,
             "ffprobe":shutil.which("ffprobe") is not None,
             "models":list(METHODS),"methods":dict(METHODS),
@@ -148,3 +149,36 @@ def prescribed_force(run,charge_C,velocity_m_s,x_m,y_m):
     else:raise DomainError("select a magnetostatic experiment")
     force=magnetic_force(charge_C,velocity_m_s,B)
     return {"B_T":B,"force_N":force.tolist(),"native_m":native,"method":method,"law":"q (v cross B), magnetic contribution only"}
+
+def dispersion_study(project,factors=(1,2,4),workspace="workspace"):
+    """Run source-free homogeneous eigenmodes at fixed CFL and physical domain."""
+    p=Project.model_validate(project);m=p.model
+    if m.kind not in ("yee1d","tmz2d") or m.mode is None or m.current or m.regions or m.material.sigma_S_m:
+        raise DomainError("dispersion study requires a homogeneous lossless source-free eigenmode")
+    if len(factors)<3 or len(factors)>5 or tuple(factors)!=tuple(sorted(set(factors))) or factors[0]!=1 or any(type(x) is not int or not 1<=x<=8 for x in factors):
+        raise DomainError("use three to five increasing integer factors starting at one")
+    from .constants import EPS0,MU0
+    base=np.atleast_1d(m.intervals);length=np.atleast_1d(m.length_m)
+    v=1/np.sqrt(EPS0*m.material.eps_r*MU0*m.material.mu_r)
+    limit=1/(v*np.linalg.norm(base/length))
+    courant=m.dt_s/limit if m.dt_s is not None else m.safety
+    rows=[]
+    for factor in factors:
+        data=p.model_dump(mode="json");model=data["model"];n=base*factor
+        model["intervals"]=int(n[0]) if m.kind=="yee1d" else n.tolist()
+        model["steps"]=m.steps*factor;model["stride"]=m.stride*factor
+        model["dt_s"]=courant/(v*np.linalg.norm(n/length))
+        try:
+            run=solve(Project.model_validate(data),workspace)
+            row={"factor":factor,"status":run.status,"run_id":run.run_id}
+            if run.status=="OK":
+                ds=run.manifest["diagnostics"];f=ds["continuum_frequency_Hz"];fd=ds["discrete_frequency_Hz"]
+                row.update(spacing_m=(length/n).tolist(),dt_s=ds["dt_s"],cfl_ratio=ds["cfl_ratio"],
+                    continuum_frequency_Hz=f,discrete_frequency_Hz=fd,relative_phase_error=abs(fd-f)/f,
+                    mode_probe_max_error_V_m=ds["mode_probe_max_error_V_m"])
+            rows.append(row)
+        except (ValidationError,DomainError) as e:rows.append({"factor":factor,"status":"DOMAIN_ERROR","error":str(e)})
+    for a,b in zip(rows,rows[1:]):
+        if a["status"]==b["status"]=="OK" and a["relative_phase_error"]>0 and b["relative_phase_error"]>0:
+            b["observed_order"]=float(np.log(a["relative_phase_error"]/b["relative_phase_error"])/np.log(b["factor"]/a["factor"]))
+    return {"method":"actual native eigenmode runs; fixed physical domain, CFL and observation time; discrete-versus-continuum frequency","cases":rows}

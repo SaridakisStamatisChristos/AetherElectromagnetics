@@ -1,0 +1,9 @@
+# Portable contracts and migration
+
+The installed package is the authoritative schema producer: `aetherem schema project-v1` emits the actual Pydantic discriminated project contract; `aetherem schema all --out schemas` writes four standalone Draft 2020-12 JSON files (project-v1, run-v2, field-v2, exchange-v1). The browser uses the same schemas. Structural schemas do not replace the solver's physical, hash, mask, shape and budget checks. No external schema registry is needed.
+
+`aetherem migrate-run OLD_RUN --workspace NEW_WORKSPACE` creates a new run identity from a validated historical run, preserving arrays and historical numerical environment. It records source manifest hash and fingerprint; it never recalculates or edits the original. Unknown future schemas are rejected; there is no invented downgrade or legacy transform. Projects use canonical copy and backup restore as a new revision. Numerical environment now includes a hash of the installed Python implementation.
+
+Output requests are required availability declarations, not filters that can discard conservation diagnostics or masks. Native names and documented aliases are supported; unavailable fields or diagnostics fail explicitly. All supporting arrays remain available for provenance.
+
+`aetherem exchange-capabilities` advertises neutral packet kinds and limits; `--peer peer.json` negotiates the shared protocol and kinds. `native_field` preserves named native arrays, coordinate dependencies, validity masks, metadata and source project; `experiment` carries a validated editable input with semantic hash and numerical fingerprint. `aetherem import-experiment packet.json new/project.json` validates before writing a new destination. Existing C', Joule loss, wave probe and Scholar packets remain supported. Native integration with neighboring applications is not asserted.

@@ -40,6 +40,10 @@ def _static(m):
         a["boundary_outward_A"]=a["boundary_outward"]
     result={k:a[k] for k in keys+["x_m","y_m","normalized_residual","residual_scale","residual","global_balance","normalized_global_balance","pinned_row_residual","dx_m","dy_m"]}
     result["material_coefficient"]=k;result["source_density"]=density
+    ox,oy=m.domain.origin_m;dx,dy=a["dx_m"],a["dy_m"]
+    result.update(x_face_m=ox+np.arange(nx+1)*dx,y_face_m=oy+np.arange(ny+1)*dy,
+                  x_internal_face_m=ox+np.arange(1,nx)*dx,y_internal_face_m=oy+np.arange(1,ny)*dy)
+    result["realized_grid"]={"origin_m":[ox,oy],"cells":[nx,ny],"spacing_m":[dx,dy],"invariant_axis":"z"}
     result.update({k:v for k,v in a.items() if k.startswith(("electrode_charge_C","boundary_outward_"))})
     result["boundary_model"]="closed rectangular scalar finite volume; invariant z; center gradients reconstructed"
     if not electric:
@@ -248,4 +252,8 @@ def compute(project,cancel=None,progress=None):
     p=Project.model_validate(project)
     if p.model.kind not in METHODS:raise DomainError("unsupported model")
     if p.solver.method not in ("auto",METHODS[p.model.kind]):raise DomainError("incompatible solver")
-    return _compute(p,cancel=cancel,progress=progress)
+    result=_compute(p,cancel=cancel,progress=progress)
+    if result.get("status","OK")=="OK":
+        from .requests import check_output_requests
+        check_output_requests(p,result)
+    return result

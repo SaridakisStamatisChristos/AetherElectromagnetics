@@ -9,6 +9,17 @@ from .models import Project
 from .constants import CONSTANT_SET
 from .validation import DomainError,ResourceLimit
 
+from functools import lru_cache
+from importlib.resources import files
+from .contracts import validate_run_record
+
+@lru_cache(maxsize=1)
+def implementation_hash():
+    root=files('aetherelectromagnetics');h=hashlib.sha256()
+    for p in sorted((p for p in root.iterdir() if p.name.endswith('.py')),key=lambda p:p.name):
+        h.update(p.name.encode('utf-8'));h.update(b'\\0');h.update(p.read_bytes())
+    return h.hexdigest()
+
 MAX_JSON=8*1024**2
 MAX_ARRAYS=256*1024**2
 def canonical(data):
@@ -172,6 +183,12 @@ def _field_metadata(name,array,model,arrays):
     if "time" in axes:
         support["time"]="time_H_s" if name.startswith(("H_x_","H_y_","H_z_")) or name=="time_H_s" else "time_E_s" if name.startswith(("E_y_","E_z_","mode_probe_")) or name=="time_E_s" else "diagnostic_time_s"
     if "polarization_time" in axes:support["polarization_time"]="polarization_time_s"
+    for axis in ("x","y"):
+        if axis in axes:
+            location=offsets.get(axis)
+            if location in ("face","internal face"):
+                coordinate=axis+("_face_m" if location=="face" else "_internal_face_m")
+                if coordinate in arrays:support[axis]=coordinate
     if "axis_distance" in axes:support["axis_distance"]="loop_axis_z_m"
     if "quadrature_order" in axes:support["quadrature_order"]="flux_orders"
     if "segment_count" in axes:support["segment_count"]="loop_refinement_segments"
@@ -212,7 +229,7 @@ def publish(project,workspace,result,status="OK",elapsed=0.):
                 np.savez_compressed(f,**arrays);f.flush();os.fsync(f.fileno())
         import scipy
         from importlib.metadata import version
-        environment={"numpy":np.__version__,"scipy":scipy.__version__,"python":sys.version,"platform":platform.platform(),"backend":"reference-v0.1","package":version("aetherelectromagnetics")}
+        environment={"implementation_sha256":implementation_hash(),"numpy":np.__version__,"scipy":scipy.__version__,"python":sys.version,"platform":platform.platform(),"backend":"reference-v0.1","package":version("aetherelectromagnetics")}
         fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":environment}))
         atomic_json(stage/"input.json",data)
         inventory={"input.json":file_hash(stage/"input.json")}
@@ -249,6 +266,7 @@ def _load_run(path,expected_id=None):
     if type(meta_version) is not int or meta_version not in (1,2):raise DomainError("unsupported metadata version")
     if not all(isinstance(manifest[k],dict) for k in ("artifacts","fields","diagnostics")):raise DomainError("invalid manifest maps")
     if meta_version==2:
+        validate_run_record(manifest)
         extra={"environment","constant_set","backend","elapsed_s","created_utc","semantic_input_sha256","requested_model","provenance"}
         if not extra<=manifest.keys() or not isinstance(manifest["environment"],dict):raise DomainError("incomplete v2 metadata")
         if type(manifest["revision"]) is not int or manifest["revision"]<0 or type(manifest["elapsed_s"]) not in (int,float) or manifest["elapsed_s"]<0:raise DomainError("invalid run metadata values")

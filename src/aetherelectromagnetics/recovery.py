@@ -58,3 +58,39 @@ def inspect_recovery(workspace):
             if p.is_dir() and not p.is_symlink():
                 inspect_directory(p,"project");inspect_directory(p/"runs","runs");inspect_directory(p/"figures","figures")
     return {"workspace":str(root.resolve()),"issues":sorted(issues,key=lambda x:x["path"]),"mutated":False}
+
+def migrate_run(source,workspace):
+    """Copy a validated historical run into current metadata, without solver replay.
+
+    Preserve its original numerical environment and fingerprint rather than claiming
+    the current solver generated historical arrays. The source run is never edited.
+    """
+    import os,tempfile,shutil
+    from .workspace import load_run,_load_run,_field_metadata,_validate_array_values
+    old=load_run(source);p=load_project(old.path.parent/"input.json")
+    root=Path(workspace)/"runs";root.mkdir(parents=True,exist_ok=True)
+    rid=str(uuid.uuid4());stage=Path(tempfile.mkdtemp(prefix=".staging-",dir=root))
+    try:
+        data=p.model_dump(mode="json");arrays=old.arrays
+        _validate_array_values(arrays)
+        atomic_json(stage/"input.json",data)
+        artifacts={"input.json":file_hash(stage/"input.json")}
+        if arrays:
+            shutil.copyfile(old.path.parent/"fields.npz",stage/"fields.npz")
+            artifacts["fields.npz"]=file_hash(stage/"fields.npz")
+        manifest=dict(old.manifest)
+        env=manifest.get("environment")
+        if not isinstance(env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in env.items()):
+            raise DomainError("historical numerical environment unavailable; migration refused")
+        manifest.update(schema_version=1,metadata_version=2,run_id=rid,
+            created_utc=datetime.now(timezone.utc).isoformat(),
+            semantic_input_sha256=digest(canonical(data)),requested_model=data["model"],provenance=data["provenance"],
+            fingerprint=digest(canonical({"model":data["model"],"solver":data["solver"],"outputs":data["outputs"],"environment":env})),
+            artifacts=artifacts,fields={k:_field_metadata(k,v,data["model"],arrays) for k,v in arrays.items()},
+            diagnostics={**manifest["diagnostics"],"migration":{"source_run_id":old.run_id,"source_manifest_sha256":file_hash(old.path),"source_fingerprint":old.manifest["fingerprint"],"source_metadata_version":old.manifest.get("metadata_version",1),"method":"validated metadata copy; no computation"}})
+        atomic_json(stage/"run.json",manifest)
+        _load_run(stage/"run.json",expected_id=rid)
+        os.rename(stage,root/rid)
+        return load_run(root/rid)
+    except BaseException:
+        shutil.rmtree(stage,ignore_errors=True);raise

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse,JSONResponse,HTMLResponse,Response
 from pydantic import ValidationError
 from .models import Project,Timeline
 from .workspace import load_project,save_project,load_run
-from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study,prescribed_force
+from .sdk import validate,capabilities,sweep,boundary_sensitivity,refinement_study,prescribed_force,dispersion_study
 from .gallery import list_examples,example,additional_examples,additional_example
 from .worker import Jobs
 from .video_jobs import VideoJobs
@@ -17,6 +17,8 @@ from .figure import field_slice,probe,scale_for,make_figure,PRESETS
 from .views import available_views,preview_field,compare_fields,probe_history
 from .export import export
 from .series import diagnostic_series
+from .contracts import schema,SCHEMAS
+from .exchange import exchange,exchange_capabilities,negotiate_exchange,validate_exchange
 from .validation import DomainError,ResourceLimit
 
 def _uuid(s):
@@ -89,6 +91,16 @@ def create_app(workspace=".",port=8772):
     def session():return {"token":token}
     @app.get("/api/v1/capabilities")
     def caps():return capabilities()
+    @app.get("/api/v1/schemas/{name}")
+    def get_schema(name):return schema(name)
+    @app.get("/api/v1/exchange-capabilities")
+    def exchange_caps():return exchange_capabilities()
+    @app.post("/api/v1/exchange-negotiate")
+    def exchange_negotiate(data:dict):return negotiate_exchange(data)
+    @app.post("/api/v1/exchange-validate")
+    def exchange_validate(data:dict):return validate_exchange(data)
+    @app.post("/api/v1/runs/{rid}/exchange")
+    def exchange_run(rid,data:dict):return exchange(find_run(rid),data.get("kind"),data.get("field"),data.get("index"))
     @app.get("/api/v1/examples")
     def examples():return list_examples()
     @app.get("/api/v1/additional-examples")
@@ -200,6 +212,7 @@ def create_app(workspace=".",port=8772):
         try:
             p=get_project(pid)
             if data.get("kind")=="boundary":return boundary_sensitivity(p,data.get("point_m"),tuple(data.get("factors",[1,2,3])),folder(pid))
+            if data.get("kind")=="dispersion":return dispersion_study(p,workspace=folder(pid))
             if data.get("kind")=="refinement":return {"cases":refinement_study(p,workspace=folder(pid)),"method":"manufactured three-grid continuum error"}
             raise HTTPException(422,"unknown study")
         finally:study_lock.release()

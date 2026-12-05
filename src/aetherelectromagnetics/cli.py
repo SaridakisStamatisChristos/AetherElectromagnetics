@@ -2,10 +2,11 @@
 import argparse,json,sys
 from pathlib import Path
 from pydantic import ValidationError
-from .sdk import load_project,load_run,validate,solve,capabilities,sweep,boundary_sensitivity,refinement_study
+from .sdk import load_project,load_run,validate,solve,capabilities,sweep,boundary_sensitivity,refinement_study,dispersion_study
 from .workspace import save_project
-from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema
-from .exchange import exchange,save_exchange,load_exchange
+from .recovery import backup_project,restore_project,inspect_recovery,copy_project_schema,migrate_run
+from .exchange import exchange,save_exchange,load_exchange,exchange_capabilities,negotiate_exchange,import_experiment
+from .contracts import schema,write_schemas,SCHEMAS
 from .gallery import list_examples,example,additional_examples,additional_example
 from .figure import make_figure,PRESETS
 from .export import export
@@ -16,6 +17,10 @@ def parser():
     p=argparse.ArgumentParser(prog="aetherem")
     s=p.add_subparsers(dest="command",required=True)
     q=s.add_parser("doctor");q.add_argument("--json",action="store_true");q.add_argument("--workspace",default=".")
+    q=s.add_parser("schema");q.add_argument("name",choices=[*SCHEMAS,"all"]);q.add_argument("--out")
+    q=s.add_parser("migrate-run");q.add_argument("run");q.add_argument("--workspace",required=True)
+    q=s.add_parser("exchange-capabilities");q.add_argument("--peer")
+    q=s.add_parser("import-experiment");q.add_argument("packet");q.add_argument("destination")
     q=s.add_parser("examples");q.add_argument("action",choices=["list"])
     q=s.add_parser("new");q.add_argument("directory");q.add_argument("--template",required=True)
     for name in ("validate","solve"):
@@ -25,7 +30,7 @@ def parser():
     q=s.add_parser("export");q.add_argument("run");q.add_argument("--format",choices=["npz","json","csv"],required=True);q.add_argument("--out",required=True)
     q=s.add_parser("plot");q.add_argument("run");q.add_argument("--preset",choices=PRESETS,default=PRESETS[0]);q.add_argument("--out",required=True);q.add_argument("--field");q.add_argument("--index",type=int,default=0)
     q=s.add_parser("sweep");q.add_argument("project");q.add_argument("--parameter",required=True);q.add_argument("--values",required=True);q.add_argument("--budget",type=int,default=16)
-    q=s.add_parser("study");q.add_argument("project");q.add_argument("--kind",choices=["refinement","boundary"],required=True);q.add_argument("--point",default="[0.65,0.5]")
+    q=s.add_parser("study");q.add_argument("project");q.add_argument("--kind",choices=["refinement","boundary","dispersion"],required=True);q.add_argument("--point",default="[0.65,0.5]")
     q=s.add_parser("frames");q.add_argument("run");q.add_argument("--out",required=True);q.add_argument("--fps",type=int);q.add_argument("--seconds",type=float);q.add_argument("--field")
     q=s.add_parser("video");q.add_argument("manifest");q.add_argument("--out",required=True)
     q=s.add_parser("backup");q.add_argument("project");q.add_argument("--out")
@@ -42,6 +47,14 @@ def main(argv=None):
     try:
         c=a.command;code=0
         if c=="doctor":result=capabilities(a.workspace)
+        elif c=="schema":
+            if a.name=="all":
+                if not a.out:raise DomainError("schema all requires --out directory")
+                result={"paths":write_schemas(a.out)}
+            else:result=schema(a.name)
+        elif c=="migrate-run":result={"run":str(migrate_run(a.run,a.workspace).path)}
+        elif c=="exchange-capabilities":result=negotiate_exchange(json.loads(Path(a.peer).read_text(encoding="utf-8"))) if a.peer else exchange_capabilities()
+        elif c=="import-experiment":result=import_experiment(load_exchange(a.packet),a.destination).model_dump(mode="json")
         elif c=="examples":result=list_examples()
         elif c=="new":
             path=Path(a.directory)/"project.json";p=save_project((additional_example(a.template) if a.template in additional_examples() else example(a.template)),path);result={"path":str(path),"project_id":str(p.project_id)}
@@ -56,7 +69,7 @@ def main(argv=None):
         elif c=="sweep":result=sweep(load_project(a.project),a.parameter,json.loads(a.values),a.budget,Path(a.project).parent)
         elif c=="study":
             p=load_project(a.project);workspace=Path(a.project).parent
-            result={"cases":refinement_study(p,workspace=workspace)} if a.kind=="refinement" else boundary_sensitivity(p,json.loads(a.point),workspace=workspace)
+            result={"cases":refinement_study(p,workspace=workspace)} if a.kind=="refinement" else dispersion_study(p,workspace=workspace) if a.kind=="dispersion" else boundary_sensitivity(p,json.loads(a.point),workspace=workspace)
         elif c=="frames":
             run=load_run(a.run);timeline=load_project(run.path.parent/"input.json").timeline
             result={"manifest":str(frames(run,a.out,a.fps if a.fps is not None else timeline.fps,a.seconds if a.seconds is not None else timeline.seconds,field=a.field))}
