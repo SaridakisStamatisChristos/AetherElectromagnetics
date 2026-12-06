@@ -4,7 +4,7 @@ from time import perf_counter
 from .constants import EPS0,MU0
 from .validation import DomainError,ResourceLimit,finite,scalar,integer,native,check_output
 
-def _settings(length, intervals, steps, stride, eps, mu, dt, sigma, safety, dimensions, save_indices=None):
+def _settings(length, intervals, steps, stride, safety, dimensions, save_indices=None):
     n=tuple(integer(i,"intervals",2,512 if dimensions==2 else 65536) for i in intervals)
     count=integer(steps,"steps",1,20000)
     stride=integer(stride,"stride",1,count)
@@ -53,7 +53,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
     clock=perf_counter if profile is not None else lambda:0.
     start=clock();diag_s=step_s=output_s=0.
     if boundary not in ("periodic","pec"): raise DomainError("boundary must be periodic or pec")
-    (n,),steps,schedule,(dx,),safety=_settings([length_m],[intervals],steps,stride,eps,mu,dt,sigma,safety,1,save_indices)
+    (n,),steps,schedule,(dx,),safety=_settings([length_m],[intervals],steps,stride,safety,1,save_indices)
     es=(n if boundary=="periodic" else n+1,); hs=(n,)
     ep=native(eps,es,"eps",positive=True); m=native(mu,hs,"mu",positive=True)
     sig=native(sigma,es,"sigma",nonnegative=True)
@@ -80,11 +80,14 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         hm=.5*dt/m*grad(e) if Hminus is None else native(Hminus,hs,"Hminus")
     if boundary=="pec" and np.any(e[[0,-1]]!=0): raise DomainError("PEC initial E endpoints must be zero")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
+    # Constant coefficient and zero-source storage are shared across steps.
+    h_step=dt/m
+    zero_current=np.zeros(es) if current is None else None
     est=[]; hst=[]; times=[]; energies=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
     status="OK";setup_s=clock()-start
     for j in range(steps+1):
         start=clock()
-        hp=hm-dt/m*grad(e)
+        hp=hm-h_step*grad(e)
         step_s+=clock()-start;start=clock()
         energy=.5*dx*(np.sum(ep*e*e)+np.sum(m*hm*hp))
         check_output(e,hm,hp,np.asarray(energy))
@@ -97,7 +100,7 @@ def yee1d(length_m, intervals, steps, stride=1, boundary="periodic", eps=EPS0, m
         if cancel is not None and cancel():
             status="CANCELLED"; break
         start=clock()
-        J=_source_array(current,(j+.5)*dt,es)
+        J=zero_current if current is None else _source_array(current,(j+.5)*dt,es)
         if boundary=="pec" and np.any(J[[0,-1]]!=0): raise DomainError("PEC endpoint source")
         new=a*e+b*(curl(hp)-J)
         if boundary=="pec":new[[0,-1]]=0
@@ -124,7 +127,7 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
           mode=None,cancel=None,progress=None,save_indices=None,profile=None):
     clock=perf_counter if profile is not None else lambda:0.
     start=clock();diag_s=step_s=output_s=0.
-    (nx,ny),steps,schedule,(dx,dy),safety=_settings(length_m,intervals,steps,stride,eps,mu_x,dt,sigma,safety,2,save_indices)
+    (nx,ny),steps,schedule,(dx,dy),safety=_settings(length_m,intervals,steps,stride,safety,2,save_indices)
     es=(nx+1,ny+1); xs=(nx+1,ny); ys=(nx,ny+1)
     ep=native(eps,es,"eps",positive=True); mx=native(mu_x,xs,"mu_x",positive=True)
     my=native(mu_y,ys,"mu_y",positive=True); sig=native(sigma,es,"sigma",nonnegative=True)
@@ -133,10 +136,10 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     e=native(E0,es,"E0")
     if mode is not None:
         if len(mode)!=2 or Hxminus is not None or Hyminus is not None: raise DomainError("mode conflicts")
-        i=integer(mode[0],"mode x",1,nx-1);j=integer(mode[1],"mode y",1,ny-1)
+        mode_x=integer(mode[0],"mode x",1,nx-1);mode_y=integer(mode[1],"mode y",1,ny-1)
         if not(np.all(ep==ep.flat[0]) and np.all(mx==mx.flat[0]) and np.all(my==mx.flat[0]) and np.all(sig==0)):
             raise DomainError("mode requires homogeneous isotropic lossless medium")
-        e=np.sin(i*np.pi*x[:,None]/length_m[0])*np.sin(j*np.pi*y[None,:]/length_m[1])
+        e=np.sin(mode_x*np.pi*x[:,None]/length_m[0])*np.sin(mode_y*np.pi*y[None,:]/length_m[1])
         e[[0,-1],:]=0;e[:,[0,-1]]=0
     if np.any(e[[0,-1],:]!=0) or np.any(e[:,[0,-1]]!=0): raise DomainError("PEC initial E boundary")
     def gx(a):return np.diff(a,axis=0)/dx
@@ -147,14 +150,20 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
     scale=max(float(np.max(abs(mx*hx)))/dx,float(np.max(abs(my*hy)))/dy,np.finfo(float).tiny)
     if np.max(abs(initial_div))>1e-10*scale:raise DomainError("initial B violates native discrete divergence")
     a=(ep-sig*dt/2)/(ep+sig*dt/2); b=dt/(ep+sig*dt/2)
+    # Hoist coefficients and interior slice; do not change diagnostics or update order.
+    hx_step=dt/mx; hy_step=dt/my
+    zero_current=np.zeros(es) if current is None else None
+    sl=(slice(1,-1),slice(1,-1))
     est=[]; xst=[]; yst=[]; times=[]; energies=[]; divergences=[]; work=[0.]; loss=[0.]; loss_map=np.zeros(es)
     status="OK";setup_s=clock()-start
     for j in range(steps+1):
         start=clock()
-        px=hx-dt/mx*gy(e); py=hy+dt/my*gx(e)
+        px=hx-hx_step*gy(e); py=hy+hy_step*gx(e)
         step_s+=clock()-start;start=clock()
-        energy=.5*dx*dy*(np.sum(ep*e*e)+np.sum(mx*hx*px)+np.sum(my*hy*py))
-        div=gx(mx*hx)+gy(my*hy)
+        bx=mx*hx; by=my*hy
+        energy=.5*dx*dy*(np.sum(ep*e*e)+np.sum(bx*px)+np.sum(by*py))
+        div=gx(bx)+gy(by)
+        del bx,by
         check_output(e,hx,hy,px,py,div,np.asarray(energy))
         energies.append(float(energy)); divergences.append(float(np.max(abs(div))))
         diag_s+=clock()-start;start=clock()
@@ -164,10 +173,9 @@ def tmz2d(length_m, intervals, steps, stride=1, eps=EPS0, mu_x=MU0, mu_y=MU0,
         if j==steps:break
         if cancel is not None and cancel():status="CANCELLED";break
         start=clock()
-        J=_source_array(current,(j+.5)*dt,es)
+        J=zero_current if current is None else _source_array(current,(j+.5)*dt,es)
         if np.any(J[[0,-1],:]!=0) or np.any(J[:,[0,-1]]!=0):raise DomainError("PEC boundary source")
         new=np.zeros_like(e)
-        sl=(slice(1,-1),slice(1,-1))
         new[sl]=a[sl]*e[sl]+b[sl]*(gx(py)[:,1:-1]-gy(px)[1:-1,:]-J[sl])
         step_s+=clock()-start;start=clock()
         mid=(e+new)/2

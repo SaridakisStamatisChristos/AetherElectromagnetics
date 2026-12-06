@@ -85,7 +85,7 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
     scale=max(np.max(abs(fx))*dy,np.max(abs(fy))*dx,np.max(abs(rho))*dx*dy,
               np.finfo(float).tiny)
     # Normalization uses physical face/source scales and a declared representability floor.
-    denom=max(scale,np.finfo(float).tiny)
+    denom=scale
     normalized=float(np.max(abs(residual))/denom)
     check_output(fx,fy,residual)
     # Independent global and original pinned-row residuals are published separately.
@@ -109,7 +109,6 @@ def scalar_fv(length_m, cells, coefficient, density, boundaries, gauge=(0,0), or
 def electrostatic(length_m,cells,eps=EPS0,rho=0.,boundaries=None,**kwargs):
     if boundaries is None: raise DomainError("boundaries required")
     s=scalar_fv(length_m,cells,eps,rho,boundaries,**kwargs)
-    terms=[b for b in boundaries.values() if b["kind"]=="dirichlet"]
     groups={}
     for side,b in boundaries.items():
         if b["kind"]=="dirichlet":
